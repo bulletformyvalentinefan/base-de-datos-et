@@ -1,0 +1,3 @@
+# Se ejecutan dentro de contenedores Linux: con CRLF (Git en Windows) Oracle no inicializa.
+*.sh  text eol=lf
+*.sql text eol=lf
