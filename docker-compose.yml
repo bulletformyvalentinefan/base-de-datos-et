@@ -1,0 +1,87 @@
+name: tu-recorrido
+
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    container_name: tu-recorrido-oracle
+    restart: unless-stopped
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD}
+      APP_USER: ${ORACLE_USER}
+      APP_USER_PASSWORD: ${ORACLE_PASSWORD_APP}
+    ports:
+      - "${ORACLE_PORT}:1521"
+    volumes:
+      - oracle_data:/opt/oracle/oradata
+      - ./db/oracle/init:/container-entrypoint-initdb.d:ro
+      - ./db/oracle/scripts:/opt/oracle/scripts-init:ro
+    healthcheck:
+      test: ["CMD", "/opt/oracle/scripts-init/healthcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+      start_period: 30s
+    shm_size: 1g
+
+  mongo:
+    image: mongo:7.0-jammy
+    container_name: tu-recorrido-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: tu_recorrido
+      MONGO_APP_USER: ${MONGO_APP_USER}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
+    ports:
+      - "${MONGO_PORT}:27017"
+    volumes:
+      - mongo_data:/data/db
+      - ./db/mongo/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'"
+        ]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 15s
+
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: tu-recorrido-app:local
+    container_name: tu-recorrido-app
+    restart: unless-stopped
+    depends_on:
+      oracle:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    environment:
+      PORT: 8000
+      FRONTEND_DIR: /app/public
+      MONGO_URI: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/tu_recorrido?authSource=tu_recorrido
+      MONGO_DB: tu_recorrido
+      ORACLE_USER: ${ORACLE_USER}
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD_APP}
+      ORACLE_DSN: oracle:1521/FREEPDB1
+    ports:
+      - "${APP_PORT}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bun -e \"fetch('http://127.0.0.1:8000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  oracle_data:
+  mongo_data:

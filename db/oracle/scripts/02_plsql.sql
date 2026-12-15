@@ -1,0 +1,463 @@
+SET DEFINE OFF
+SET SQLBLANKLINES ON
+WHENEVER SQLERROR EXIT SQL.SQLCODE
+
+-- Paquetes, cursores, excepciones y triggers de Tu Recorrido.
+
+CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
+  E_CUENTA_BLOQUEADA EXCEPTION;
+
+  PROCEDURE PR_REGISTRAR_USUARIO(
+    p_nombre  IN  VARCHAR2,
+    p_usuario IN  VARCHAR2,
+    p_correo  IN  VARCHAR2,
+    p_clave   IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2
+  );
+
+  PROCEDURE PR_LOGIN(
+    p_usuario IN  VARCHAR2,
+    p_clave   IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2,
+    p_nombre  OUT VARCHAR2
+  );
+
+  PROCEDURE PR_DESBLOQUEAR_CUENTA(
+    p_usuario IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2
+  );
+
+  PROCEDURE PR_LIMPIAR_AUDITORIA;
+
+  FUNCTION FN_ESTADO_CUENTA(p_usuario IN VARCHAR2) RETURN VARCHAR2;
+END PKG_CUENTAS;
+/
+
+CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
+
+  FUNCTION FN_HASH(p_clave IN VARCHAR2) RETURN VARCHAR2 IS
+    v_hash VARCHAR2(64);
+  BEGIN
+    -- STANDARD_HASH es función SQL; se invoca con SELECT para usarla desde PL/SQL.
+    SELECT LOWER(RAWTOHEX(STANDARD_HASH(p_clave, 'SHA256'))) INTO v_hash FROM DUAL;
+    RETURN v_hash;
+  END FN_HASH;
+
+  PROCEDURE PR_REGISTRAR_USUARIO(
+    p_nombre  IN  VARCHAR2,
+    p_usuario IN  VARCHAR2,
+    p_correo  IN  VARCHAR2,
+    p_clave   IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2
+  ) IS
+    v_id_usuario USUARIO.id_usuario%TYPE;
+    v_id_rol     ROL.id_rol%TYPE;
+    v_nombre     VARCHAR2(80)  := TRIM(p_nombre);
+    v_usuario    VARCHAR2(40)  := LOWER(TRIM(p_usuario));
+    v_correo     VARCHAR2(120) := LOWER(TRIM(p_correo));
+    v_hash       VARCHAR2(64);
+  BEGIN
+    p_exito := 0;
+    p_mensaje := '';
+
+    IF LENGTH(v_nombre) < 2 OR LENGTH(v_usuario) < 3 OR LENGTH(p_clave) < 6
+       OR INSTR(v_correo, '@') = 0 OR INSTR(v_correo, '.') = 0 THEN
+      p_mensaje := 'Revisa los datos: nombre, usuario (3+), clave (6+) y correo válido.';
+      RETURN;
+    END IF;
+
+    SAVEPOINT sp_registro;
+    INSERT INTO USUARIO (nombre, correo)
+    VALUES (v_nombre, v_correo)
+    RETURNING id_usuario INTO v_id_usuario;
+
+    v_hash := FN_HASH(p_clave);
+    INSERT INTO CUENTA (id_usuario, usuario, clave_hash, estado)
+    VALUES (v_id_usuario, v_usuario, v_hash, 'ACTIVA');
+
+    SELECT id_rol INTO v_id_rol FROM ROL WHERE nombre = 'PASAJERO';
+
+    INSERT INTO USUARIO_ROL (id_usuario, id_rol)
+    VALUES (v_id_usuario, v_id_rol);
+
+    p_exito := 1;
+    p_mensaje := 'Cuenta creada. Ya puedes ingresar como ' || v_usuario || '.';
+  EXCEPTION
+    WHEN DUP_VAL_ON_INDEX THEN
+      ROLLBACK TO sp_registro;
+      p_exito := 0;
+      p_mensaje := 'El usuario o el correo ya están registrados.';
+    WHEN NO_DATA_FOUND THEN
+      ROLLBACK TO sp_registro;
+      p_exito := 0;
+      p_mensaje := 'Falta configurar el rol PASAJERO en el sistema.';
+    WHEN OTHERS THEN
+      ROLLBACK TO sp_registro;
+      RAISE;
+  END PR_REGISTRAR_USUARIO;
+
+  PROCEDURE PR_LOGIN(
+    p_usuario IN  VARCHAR2,
+    p_clave   IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2,
+    p_nombre  OUT VARCHAR2
+  ) IS
+    CURSOR c_cuenta(p_usuario VARCHAR2) IS
+      SELECT c.id_cuenta, c.usuario, c.clave_hash, c.estado, c.intentos_fallidos, u.nombre
+        FROM CUENTA c
+        JOIN USUARIO u ON u.id_usuario = c.id_usuario
+       WHERE c.usuario = LOWER(TRIM(p_usuario));
+
+    v_cuenta   c_cuenta%ROWTYPE;
+    v_estado   CUENTA.estado%TYPE;
+    v_intentos CUENTA.intentos_fallidos%TYPE;
+    v_hash     VARCHAR2(64);
+  BEGIN
+    p_exito := 0;
+    p_nombre := NULL;
+
+    OPEN c_cuenta(p_usuario);
+    FETCH c_cuenta INTO v_cuenta;
+    IF c_cuenta%NOTFOUND THEN
+      CLOSE c_cuenta;
+      p_mensaje := 'Usuario o contraseña incorrectos.';
+      RETURN;
+    END IF;
+    CLOSE c_cuenta;
+
+    IF v_cuenta.estado = 'BLOQUEADA' THEN
+      RAISE E_CUENTA_BLOQUEADA;
+    END IF;
+
+    v_hash := FN_HASH(p_clave);
+    IF v_cuenta.clave_hash = v_hash THEN
+      INSERT INTO INTENTO_LOGIN (id_cuenta, exito) VALUES (v_cuenta.id_cuenta, 1);
+      UPDATE CUENTA
+         SET intentos_fallidos = 0,
+             ultimo_acceso = SYSTIMESTAMP
+       WHERE id_cuenta = v_cuenta.id_cuenta;
+
+      p_exito := 1;
+      p_nombre := v_cuenta.nombre;
+      p_mensaje := 'Bienvenido/a, ' || v_cuenta.nombre || '.';
+    ELSE
+      INSERT INTO INTENTO_LOGIN (id_cuenta, exito) VALUES (v_cuenta.id_cuenta, 0);
+
+      -- TRG_BLOQUEA_CUENTA cambia el estado a BLOQUEADA al llegar a 3 intentos.
+      UPDATE CUENTA
+         SET intentos_fallidos = LEAST(intentos_fallidos + 1, 3)
+       WHERE id_cuenta = v_cuenta.id_cuenta;
+
+      SELECT estado, intentos_fallidos
+        INTO v_estado, v_intentos
+        FROM CUENTA
+       WHERE id_cuenta = v_cuenta.id_cuenta;
+
+      IF v_estado = 'BLOQUEADA' THEN
+        p_mensaje := 'Cuenta bloqueada tras 3 intentos fallidos.';
+      ELSE
+        p_mensaje := 'Credenciales incorrectas. Te quedan ' || TO_CHAR(3 - v_intentos) || ' intento(s).';
+      END IF;
+    END IF;
+  EXCEPTION
+    WHEN E_CUENTA_BLOQUEADA THEN
+      p_exito := 0;
+      p_mensaje := 'Cuenta bloqueada tras 3 intentos fallidos. Contacta a un administrador para desbloquearla.';
+  END PR_LOGIN;
+
+  PROCEDURE PR_DESBLOQUEAR_CUENTA(
+    p_usuario IN  VARCHAR2,
+    p_exito   OUT NUMBER,
+    p_mensaje OUT VARCHAR2
+  ) IS
+  BEGIN
+    UPDATE CUENTA
+       SET estado = 'ACTIVA',
+           intentos_fallidos = 0,
+           fecha_bloqueo = NULL
+     WHERE usuario = LOWER(TRIM(p_usuario));
+
+    IF SQL%ROWCOUNT = 0 THEN
+      p_exito := 0;
+      p_mensaje := 'No existe la cuenta indicada.';
+    ELSE
+      p_exito := 1;
+      p_mensaje := 'Cuenta desbloqueada.';
+    END IF;
+  END PR_DESBLOQUEAR_CUENTA;
+
+  PROCEDURE PR_LIMPIAR_AUDITORIA IS
+  BEGIN
+    DELETE FROM AUDITORIA
+     WHERE fecha < SYSTIMESTAMP - INTERVAL '90' DAY;
+  END PR_LIMPIAR_AUDITORIA;
+
+  FUNCTION FN_ESTADO_CUENTA(p_usuario IN VARCHAR2) RETURN VARCHAR2 IS
+    v_estado   CUENTA.estado%TYPE;
+    v_intentos CUENTA.intentos_fallidos%TYPE;
+  BEGIN
+    SELECT estado, intentos_fallidos
+      INTO v_estado, v_intentos
+      FROM CUENTA
+     WHERE usuario = LOWER(TRIM(p_usuario));
+
+    RETURN v_estado || ' (' || v_intentos || ' intentos fallidos)';
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RETURN 'NO_EXISTE';
+  END FN_ESTADO_CUENTA;
+
+END PKG_CUENTAS;
+/
+
+-- Trigger de fila: bloquea la cuenta en el tercer intento fallido.
+CREATE OR REPLACE TRIGGER TRG_BLOQUEA_CUENTA
+BEFORE UPDATE ON CUENTA
+FOR EACH ROW
+BEGIN
+  IF :NEW.intentos_fallidos >= 3 AND :OLD.estado = 'ACTIVA' THEN
+    :NEW.intentos_fallidos := 3;
+    :NEW.estado := 'BLOQUEADA';
+    :NEW.fecha_bloqueo := SYSTIMESTAMP;
+  ELSIF :NEW.intentos_fallidos = 0 AND :NEW.estado = 'ACTIVA' THEN
+    :NEW.fecha_bloqueo := NULL;
+  END IF;
+END;
+/
+
+-- Trigger de fila: audita cada cambio de estado/intentos de una cuenta.
+CREATE OR REPLACE TRIGGER TRG_AUDITORIA_CUENTA
+AFTER UPDATE ON CUENTA
+FOR EACH ROW
+BEGIN
+  IF :OLD.estado <> :NEW.estado
+     OR :OLD.intentos_fallidos <> :NEW.intentos_fallidos
+     OR (:OLD.fecha_bloqueo IS NULL AND :NEW.fecha_bloqueo IS NOT NULL)
+     OR (:OLD.fecha_bloqueo IS NOT NULL AND :NEW.fecha_bloqueo IS NULL) THEN
+    INSERT INTO AUDITORIA (tabla, accion, detalle)
+    VALUES (
+      'CUENTA',
+      'UPDATE',
+      'usuario=' || :OLD.usuario ||
+      ' estado=' || :OLD.estado || '->' || :NEW.estado ||
+      ' intentos=' || :NEW.intentos_fallidos ||
+      ' bloqueo=' || NVL(TO_CHAR(:NEW.fecha_bloqueo, 'YYYY-MM-DD HH24:MI:SS'), 'ninguno')
+    );
+  END IF;
+END;
+/
+
+-- Trigger de sentencia: audita una inserción masiva en USUARIO una sola vez.
+CREATE OR REPLACE TRIGGER TRG_AUDITORIA_USUARIO_INS
+AFTER INSERT ON USUARIO
+BEGIN
+  INSERT INTO AUDITORIA (tabla, accion, detalle)
+  VALUES ('USUARIO', 'INSERT', 'Alta de usuario en tabla USUARIO');
+END;
+/
+
+CREATE OR REPLACE PACKAGE PKG_RECORRIDOS AS
+  TYPE T_CONDUCTOR_REC IS RECORD (
+    id_conductor CONDUCTOR.id_conductor%TYPE,
+    nombre       CONDUCTOR.nombre%TYPE,
+    rut          CONDUCTOR.rut%TYPE,
+    patente      VEHICULO.patente%TYPE,
+    id_vehiculo  VEHICULO.id_vehiculo%TYPE,
+    id_linea     LINEA.id_linea%TYPE,
+    nombre_linea LINEA.nombre%TYPE
+  );
+
+  FUNCTION FN_CALCULAR_TARIFA(
+    p_id_linea      IN VARCHAR2,
+    p_tipo_pasajero IN VARCHAR2
+  ) RETURN NUMBER;
+
+  FUNCTION FN_TOTAL_PARADAS RETURN NUMBER;
+
+  PROCEDURE PR_LISTAR_CONDUCTORES(
+    p_id_linea IN  VARCHAR2,
+    p_json     OUT VARCHAR2
+  );
+
+  PROCEDURE PR_RESUMEN_LINEAS(
+    p_json OUT VARCHAR2
+  );
+END PKG_RECORRIDOS;
+/
+
+CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
+
+  FUNCTION FN_CALCULAR_TARIFA(
+    p_id_linea      IN VARCHAR2,
+    p_tipo_pasajero IN VARCHAR2
+  ) RETURN NUMBER IS
+    v_tipo VARCHAR2(20) := UPPER(TRIM(p_tipo_pasajero));
+    v_base TARIFA.precio%TYPE;
+    v_desc DESCUENTO.porcentaje%TYPE := 0;
+  BEGIN
+    IF v_tipo NOT IN ('NORMAL', 'ESTUDIANTE', 'ADULTO_MAYOR') THEN
+      RAISE_APPLICATION_ERROR(-20011, 'Tipo de pasajero no válido: ' || p_tipo_pasajero, TRUE);
+    END IF;
+
+    SELECT precio
+      INTO v_base
+      FROM TARIFA
+     WHERE id_linea = p_id_linea
+       AND tipo_pasajero = 'NORMAL';
+
+    IF v_tipo <> 'NORMAL' THEN
+      BEGIN
+        SELECT porcentaje
+          INTO v_desc
+          FROM DESCUENTO
+         WHERE id_linea = p_id_linea
+           AND tipo_pasajero = v_tipo;
+      EXCEPTION
+        WHEN NO_DATA_FOUND THEN
+          v_desc := 0;
+      END;
+    END IF;
+
+    RETURN ROUND(v_base * (1 - v_desc / 100));
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20010, 'No existe tarifa base para la línea ' || p_id_linea, TRUE);
+    WHEN TOO_MANY_ROWS THEN
+      RAISE_APPLICATION_ERROR(-20012, 'Hay más de una tarifa base para la línea ' || p_id_linea, TRUE);
+  END FN_CALCULAR_TARIFA;
+
+  FUNCTION FN_TOTAL_PARADAS RETURN NUMBER IS
+    v_total NUMBER;
+  BEGIN
+    SELECT COUNT(*) INTO v_total FROM PARADA;
+    RETURN v_total;
+  END FN_TOTAL_PARADAS;
+
+  PROCEDURE PR_LISTAR_CONDUCTORES(
+    p_id_linea IN  VARCHAR2,
+    p_json     OUT VARCHAR2
+  ) IS
+    CURSOR c_conductores(p_linea VARCHAR2) IS
+      SELECT c.id_conductor, c.nombre, c.rut, v.patente, v.id_vehiculo, l.id_linea, l.nombre AS nombre_linea
+        FROM CONDUCTOR c
+        JOIN ASIGNACION a ON a.id_conductor = c.id_conductor
+        JOIN VEHICULO v   ON v.id_vehiculo = a.id_vehiculo
+        JOIN LINEA l      ON l.id_linea = a.id_linea
+       WHERE c.estado = 'ACTIVO'
+         AND (p_linea IS NULL OR a.id_linea = p_linea)
+       ORDER BY l.id_linea, c.nombre;
+
+    v_rec   T_CONDUCTOR_REC;
+    v_item  JSON_OBJECT_T;
+    v_lista JSON_ARRAY_T := JSON_ARRAY_T();
+  BEGIN
+    OPEN c_conductores(p_id_linea);
+    LOOP
+      FETCH c_conductores INTO v_rec;
+      EXIT WHEN c_conductores%NOTFOUND;
+
+      v_item := JSON_OBJECT_T();
+      v_item.put('id_conductor', v_rec.id_conductor);
+      v_item.put('nombre', v_rec.nombre);
+      v_item.put('rut', v_rec.rut);
+      v_item.put('patente', v_rec.patente);
+      v_item.put('id_vehiculo', v_rec.id_vehiculo);
+      v_item.put('id_linea', v_rec.id_linea);
+      v_item.put('nombre_linea', v_rec.nombre_linea);
+      v_lista.append(v_item);
+    END LOOP;
+    CLOSE c_conductores;
+
+    p_json := v_lista.to_string;
+  EXCEPTION
+    WHEN OTHERS THEN
+      IF c_conductores%ISOPEN THEN
+        CLOSE c_conductores;
+      END IF;
+      RAISE;
+  END PR_LISTAR_CONDUCTORES;
+
+  PROCEDURE PR_RESUMEN_LINEAS(p_json OUT VARCHAR2) IS
+    CURSOR c_lineas IS
+      SELECT id_linea, nombre, color
+        FROM LINEA
+       WHERE estado = 'ACTIVA'
+       ORDER BY id_linea;
+
+    CURSOR c_paradas(p_linea VARCHAR2) IS
+      SELECT nombre
+        FROM PARADA
+       WHERE id_linea = p_linea
+       ORDER BY orden;
+
+    CURSOR c_asignacion(p_linea VARCHAR2) IS
+      SELECT c.nombre AS conductor, c.rut, v.patente, a.turno
+        FROM ASIGNACION a
+        JOIN CONDUCTOR c ON c.id_conductor = a.id_conductor
+        JOIN VEHICULO v  ON v.id_vehiculo = a.id_vehiculo
+       WHERE a.id_linea = p_linea
+       ORDER BY a.id_asignacion;
+
+    v_paradas    T_LISTA_PARADAS;
+    v_conductor  VARCHAR2(200);
+    v_rut        VARCHAR2(20);
+    v_patente    VARCHAR2(20);
+    v_turno      VARCHAR2(20);
+    v_linea_obj  JSON_OBJECT_T;
+    v_tarifas    JSON_OBJECT_T;
+    v_arr_paradas JSON_ARRAY_T;
+    v_resultado  JSON_ARRAY_T := JSON_ARRAY_T();
+  BEGIN
+    FOR rl IN c_lineas LOOP
+      v_paradas := T_LISTA_PARADAS();
+      FOR rp IN c_paradas(rl.id_linea) LOOP
+        v_paradas.EXTEND;
+        v_paradas(v_paradas.COUNT) := rp.nombre;
+      END LOOP;
+
+      v_conductor := NULL;
+      v_rut := NULL;
+      v_patente := NULL;
+      v_turno := NULL;
+      FOR ra IN c_asignacion(rl.id_linea) LOOP
+        IF v_conductor IS NULL THEN
+          v_conductor := ra.conductor;
+          v_rut := ra.rut;
+          v_patente := ra.patente;
+          v_turno := ra.turno;
+        END IF;
+      END LOOP;
+
+      v_tarifas := JSON_OBJECT_T();
+      v_tarifas.put('normal', FN_CALCULAR_TARIFA(rl.id_linea, 'NORMAL'));
+      v_tarifas.put('estudiante', FN_CALCULAR_TARIFA(rl.id_linea, 'ESTUDIANTE'));
+      v_tarifas.put('adulto_mayor', FN_CALCULAR_TARIFA(rl.id_linea, 'ADULTO_MAYOR'));
+
+      v_arr_paradas := JSON_ARRAY_T();
+      FOR i IN 1 .. v_paradas.COUNT LOOP
+        v_arr_paradas.append(v_paradas(i));
+      END LOOP;
+
+      v_linea_obj := JSON_OBJECT_T();
+      v_linea_obj.put('id_linea', rl.id_linea);
+      v_linea_obj.put('nombre', rl.nombre);
+      v_linea_obj.put('color', rl.color);
+      v_linea_obj.put('conductor', v_conductor);
+      v_linea_obj.put('rut', v_rut);
+      v_linea_obj.put('patente', v_patente);
+      v_linea_obj.put('turno', v_turno);
+      v_linea_obj.put('tarifas', v_tarifas);
+      v_linea_obj.put('paradas', v_arr_paradas);
+      v_resultado.append(v_linea_obj);
+    END LOOP;
+
+    p_json := v_resultado.to_string;
+  END PR_RESUMEN_LINEAS;
+
+END PKG_RECORRIDOS;
+/

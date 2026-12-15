@@ -1,0 +1,152 @@
+# Tu Recorrido
+
+Aplicación Full Stack para pasajeros del transporte público de Puerto Montt: mapa de recorridos, paradas, tarifas y descuentos, conductor asignado, ocupación por hora punta, comentarios sobre el recorrido o el conductor, y cuentas de usuario con bloqueo por intentos fallidos.
+
+> Estado: proyecto dockerizado con 3 contenedores (app Bun con frontend+backend, MongoDB y Oracle). También se puede ejecutar sin Docker si ambas bases están disponibles localmente.
+
+## Stack
+
+- **Backend + frontend**: Bun + Hono + Zod (`backend/src/`) sirve la API y los archivos estáticos de `frontend/`.
+- **MongoDB**: colección `recorridos` (documento completo con paradas, tarifas, trazado, reportes y comentarios) y `contadores` (secuencia atómica de IDs).
+- **Oracle SQL**: 14 tablas, tipos compuestos, packages PL/SQL, cursores, excepciones y triggers.
+
+## Levantar con Docker
+
+```bash
+docker compose up -d --build
+docker compose ps            # los 3 contenedores deben quedar healthy
+docker compose logs -f app   # logs del backend/frontend
+docker compose down          # detener conservando los datos
+docker compose down -v       # detener y borrar las bases (re-inicializa todo)
+```
+
+Abrir `http://localhost:8000`. La primera vez Oracle tarda ~1–2 minutos en inicializar el esquema; el contenedor `app` espera a que Oracle y MongoDB estén sanos. Las credenciales locales están en `.env` (cambiar antes de exponer el proyecto); las tablas se inicializan con `db/oracle/init/01_init.sh` + `db/oracle/scripts/*.sql` y MongoDB con `db/mongo/init/01_seed.js`.
+
+## Ejecución local (sin Docker)
+
+Requisitos: Bun, una instancia de MongoDB y una de Oracle accesibles.
+
+1. Inicializar Oracle (como el usuario de la app, por ejemplo `tu_recorrido`) ejecutando en orden con SQL*Plus:
+   - `db/oracle/scripts/01_schema.sql`
+   - `db/oracle/scripts/02_plsql.sql`
+   - `db/oracle/scripts/03_seed.sql`
+2. Inicializar/resetear MongoDB:
+
+```bash
+export MONGO_APP_PASSWORD=tu_recorrido_app_dev
+mongosh "mongodb://root:tu_clave@localhost:27017/admin" db/mongo/init/01_seed.js
+```
+
+3. Configurar `backend/.env` a partir de `backend/.env.example` (credenciales de MongoDB y Oracle).
+4. Levantar la app:
+
+```bash
+cd backend
+bun install
+bun run start
+bun test        # pruebas unitarias de validaciones y utilidades
+```
+
+Abrir `http://localhost:8000`.
+
+Cuentas de prueba en Oracle: `pasajero` / `pasajero123` y `admin` / `admin123`.
+
+## Qué hace
+
+- **Mapa Leaflet + OpenStreetMap** con líneas estilo metro (104 Carretera, 5 Costanera, 13 Alerce) y recorridos nuevos creados desde el mapa.
+- **Móvil primero**: barra de líneas desplazable, acordeón inferior arrastrable 1:1 y panel lateral en escritorio.
+- **Ficha del recorrido**: tramo, conductor y patente, tarifas y descuentos, paradas numeradas, ocupación por franja (07–09, 12–14, 17–19), comentarios filtrables por **Todos / Recorrido / Conductor** y **Ver documento** con la operación MongoDB ejecutada por el backend.
+- **CRUD real contra MongoDB**: crear recorrido, agregar parada, reportar micro lleno, publicar comentario, eliminar y deshacer. Cada mutación es atómica sobre un solo documento.
+- **Cuenta en Oracle**: registro e inicio de sesión vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
+- **Conductores desde Oracle**: el formulario de nuevo recorrido usa `PKG_RECORRIDOS.PR_LISTAR_CONDUCTORES`.
+
+## API
+
+Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la operación MongoDB ejecutada (se muestra en “Ver documento”).
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| GET | `/api/health` | Estado de MongoDB y Oracle |
+| GET | `/api/recorridos` | Lista de recorridos (cada uno con su `trazado`) |
+| POST | `/api/recorridos` | Crea un recorrido (`insertOne`, ID atómico desde `contadores`) |
+| POST | `/api/recorridos/restaurar` | Restaura `{ recorrido }` eliminado (deshacer) |
+| POST | `/api/recorridos/:id/reportes` | Agrega reporte de hora punta (`$push`) |
+| POST | `/api/recorridos/:id/paradas` | Agrega parada (`$push`) |
+| POST | `/api/recorridos/:id/comentarios` | Agrega comentario con `sobre` y `fecha` (`$push`) |
+| DELETE | `/api/recorridos/:id` | Elimina el recorrido (`findOneAndDelete`) |
+| POST | `/api/auth/login` | Valida credenciales (`PKG_CUENTAS.PR_LOGIN` + trigger de bloqueo) |
+| POST | `/api/auth/registro` | Crea usuario y cuenta en Oracle (`PR_REGISTRAR_USUARIO`) |
+| GET | `/api/auth/estado/:usuario` | Estado de la cuenta (`FN_ESTADO_CUENTA`) |
+| POST | `/api/auth/mantenimiento/auditoria` | Depura auditoría antigua (`PR_LIMPIAR_AUDITORIA`, sin parámetros) |
+| GET | `/api/catalogo/conductores` | Conductores y vehículos (`PR_LISTAR_CONDUCTORES`, cursor con parámetro + RECORD) |
+| GET | `/api/catalogo/lineas` | Resumen de líneas, tarifas y paradas (`PR_RESUMEN_LINEAS`, cursores anidados + VARRAY + JSON_OBJECT_T) |
+| GET | `/api/catalogo/tarifa/:linea/:tipo` | Tarifa calculada con descuentos (`FN_CALCULAR_TARIFA`) |
+| GET | `/api/catalogo/estadisticas` | Total de paradas registradas (`FN_TOTAL_PARADAS`, sin parámetros) |
+
+## Bases de datos
+
+### MongoDB (`tu_recorrido`)
+
+- `recorridos`: un documento por recorrido, con `id_recorrido`, `nombre`, `color`, `conductor`, `tarifa_normal`, `descuentos`, `paradas`, `trazado`, `reportes_hora_pico` y `comentarios`. Todo lo que se lee y actualiza junto vive en el mismo documento (escritura atómica).
+- `contadores`: `{ _id: "recorrido", secuencia: 900 }` para generar IDs con `$inc`.
+- Índices: `id_recorrido` único y `nombre` único con collation `es` (strength 2), creados por `db/mongo/init/01_seed.js` y reafirmados por el backend al iniciar.
+
+### Oracle (esquema `tu_recorrido`)
+
+14 tablas: `ROL`, `USUARIO`, `CUENTA`, `USUARIO_ROL`, `INTENTO_LOGIN`, `EMPRESA`, `CONDUCTOR`, `VEHICULO`, `LINEA`, `PARADA`, `TARIFA`, `DESCUENTO`, `ASIGNACION`, `AUDITORIA`.
+
+Objetos PL/SQL en `db/oracle/scripts/02_plsql.sql`:
+
+- Tipos compuestos: `T_CONDUCTOR_REC` (RECORD) y `T_LISTA_PARADAS` (VARRAY).
+- `PKG_CUENTAS`: `PR_REGISTRAR_USUARIO`, `PR_LOGIN` (cursor con parámetro y excepción de usuario `E_CUENTA_BLOQUEADA`), `PR_DESBLOQUEAR_CUENTA`, `PR_LIMPIAR_AUDITORIA` (sin parámetros), `FN_ESTADO_CUENTA`.
+- `PKG_RECORRIDOS`: `FN_CALCULAR_TARIFA`, `FN_TOTAL_PARADAS` (sin parámetros), `PR_LISTAR_CONDUCTORES` (cursor + RECORD + `JSON_OBJECT_T`/`JSON_ARRAY_T`), `PR_RESUMEN_LINEAS` (cursores anidados + VARRAY + `JSON_OBJECT_T`/`JSON_ARRAY_T`).
+- Triggers: `TRG_BLOQUEA_CUENTA` y `TRG_AUDITORIA_CUENTA` (fila) y `TRG_AUDITORIA_USUARIO_INS` (sentencia).
+
+Desbloquear una cuenta:
+
+```sql
+DECLARE v_exito NUMBER; v_msg VARCHAR2(400);
+BEGIN
+  PKG_CUENTAS.PR_DESBLOQUEAR_CUENTA('pasajero', v_exito, v_msg);
+  COMMIT;
+  DBMS_OUTPUT.PUT_LINE(v_msg);
+END;
+/
+```
+
+## Estructura
+
+```
+backend/
+  Dockerfile
+  .env.example
+  package.json / bun.lock
+  src/
+    index.js          servidor Hono, healthcheck, estáticos y cierre ordenado
+    config.js         configuración por variables de entorno
+    schemas.js        validaciones Zod
+    db/mongo.js       cliente, índices y ping de MongoDB
+    db/oracle.js      pool, bindings y helper transaccional de Oracle
+    lib/http.js       lectura/validación de cuerpos
+    lib/operaciones.js texto de operaciones MongoDB y escape de regex
+    routes/           auth, catalogo, recorridos
+  test/schemas.test.js
+frontend/
+  index.html, styles.css, app.js, vendor/leaflet/
+db/
+  mongo/init/01_seed.js
+  oracle/init/01_init.sh
+  oracle/scripts/01_schema.sql
+  oracle/scripts/02_plsql.sql
+  oracle/scripts/03_seed.sql
+  oracle/scripts/healthcheck.sh
+docker-compose.yml
+.env / .env.example
+```
+
+## Límites conocidos
+
+- El trazado por calles de recorridos nuevos (OSRM) y los tiles del mapa (OpenStreetMap) dependen de internet.
+- El inicio de sesión valida contra Oracle, pero la API de recorridos no exige token de sesión.
+- La contraseña se almacena como hash SHA-256 sin sal (adecuado para el alcance académico; para producción usar PBKDF2/Argon2 con sal).
+- Sin Docker, hay que tener MongoDB y Oracle disponibles localmente y cargar los scripts de `db/` antes de usar la app. La imagen de Oracle Free es pesada (~6.5 GB) y la primera inicialización demora ~1–2 minutos.

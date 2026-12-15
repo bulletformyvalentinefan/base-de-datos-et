@@ -1,0 +1,17 @@
+{
+  "name": "tu-recorrido",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/index.js",
+    "dev": "bun --watch src/index.js",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "mongodb": "^7.10.0",
+    "oracledb": "^26.1.0",
+    "zod": "^4.6.7"
+  }
+}

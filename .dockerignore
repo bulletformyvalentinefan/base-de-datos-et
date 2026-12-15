@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+*.pdf
+*.docx
+*.pptx
+*.md
+db
+backend/node_modules
+backend/.env
+backend/.env.*
+**/node_modules
+**/.DS_Store
