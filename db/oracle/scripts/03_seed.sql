@@ -113,4 +113,8 @@ SELECT '104', c.id_conductor, v.id_vehiculo, 'TARDE'
   FROM CONDUCTOR c, VEHICULO v
  WHERE c.rut = '15.678.901-2' AND v.patente = 'BCDF-11';
 
+-- Registro antiguo de ejemplo: permite ver el efecto de PR_LIMPIAR_AUDITORIA (más de 90 días).
+INSERT INTO AUDITORIA (tabla, accion, detalle, fecha)
+VALUES ('CUENTA', 'UPDATE', 'Registro de ejemplo con más de 90 días', SYSTIMESTAMP - INTERVAL '120' DAY(3));
+
 COMMIT;

@@ -33,6 +33,8 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
   PROCEDURE PR_LIMPIAR_AUDITORIA;
 
   FUNCTION FN_ESTADO_CUENTA(p_usuario IN VARCHAR2) RETURN VARCHAR2;
+
+  FUNCTION FN_ES_ADMIN(p_usuario IN VARCHAR2) RETURN NUMBER;
 END PKG_CUENTAS;
 /
 
@@ -211,6 +213,22 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     WHEN NO_DATA_FOUND THEN
       RETURN 'NO_EXISTE';
   END FN_ESTADO_CUENTA;
+
+  -- Devuelve 1 si la cuenta está activa y tiene el rol ADMINISTRADOR; 0 en otro caso.
+  FUNCTION FN_ES_ADMIN(p_usuario IN VARCHAR2) RETURN NUMBER IS
+    v_total NUMBER;
+  BEGIN
+    SELECT COUNT(*)
+      INTO v_total
+      FROM CUENTA c
+      JOIN USUARIO_ROL ur ON ur.id_usuario = c.id_usuario
+      JOIN ROL r          ON r.id_rol = ur.id_rol
+     WHERE c.usuario = LOWER(TRIM(p_usuario))
+       AND c.estado = 'ACTIVA'
+       AND r.nombre = 'ADMINISTRADOR';
+
+    RETURN v_total;
+  END FN_ES_ADMIN;
 
 END PKG_CUENTAS;
 /
@@ -396,22 +414,20 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
        ORDER BY orden;
 
     CURSOR c_asignacion(p_linea VARCHAR2) IS
-      SELECT c.nombre AS conductor, c.rut, v.patente, a.turno
+      SELECT c.nombre AS conductor, v.patente, a.turno
         FROM ASIGNACION a
         JOIN CONDUCTOR c ON c.id_conductor = a.id_conductor
         JOIN VEHICULO v  ON v.id_vehiculo = a.id_vehiculo
        WHERE a.id_linea = p_linea
        ORDER BY a.id_asignacion;
 
-    v_paradas    T_LISTA_PARADAS;
-    v_conductor  VARCHAR2(200);
-    v_rut        VARCHAR2(20);
-    v_patente    VARCHAR2(20);
-    v_turno      VARCHAR2(20);
-    v_linea_obj  JSON_OBJECT_T;
-    v_tarifas    JSON_OBJECT_T;
+    v_paradas     T_LISTA_PARADAS;
+    v_linea_obj   JSON_OBJECT_T;
+    v_tarifas     JSON_OBJECT_T;
+    v_conductor   JSON_OBJECT_T;
+    v_conductores JSON_ARRAY_T;
     v_arr_paradas JSON_ARRAY_T;
-    v_resultado  JSON_ARRAY_T := JSON_ARRAY_T();
+    v_resultado   JSON_ARRAY_T := JSON_ARRAY_T();
   BEGIN
     FOR rl IN c_lineas LOOP
       v_paradas := T_LISTA_PARADAS();
@@ -420,17 +436,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
         v_paradas(v_paradas.COUNT) := rp.nombre;
       END LOOP;
 
-      v_conductor := NULL;
-      v_rut := NULL;
-      v_patente := NULL;
-      v_turno := NULL;
+      -- Una línea puede tener varios conductores asignados en distintos turnos.
+      v_conductores := JSON_ARRAY_T();
       FOR ra IN c_asignacion(rl.id_linea) LOOP
-        IF v_conductor IS NULL THEN
-          v_conductor := ra.conductor;
-          v_rut := ra.rut;
-          v_patente := ra.patente;
-          v_turno := ra.turno;
-        END IF;
+        v_conductor := JSON_OBJECT_T();
+        v_conductor.put('nombre', ra.conductor);
+        v_conductor.put('patente', ra.patente);
+        v_conductor.put('turno', ra.turno);
+        v_conductores.append(v_conductor);
       END LOOP;
 
       v_tarifas := JSON_OBJECT_T();
@@ -447,10 +460,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
       v_linea_obj.put('id_linea', rl.id_linea);
       v_linea_obj.put('nombre', rl.nombre);
       v_linea_obj.put('color', rl.color);
-      v_linea_obj.put('conductor', v_conductor);
-      v_linea_obj.put('rut', v_rut);
-      v_linea_obj.put('patente', v_patente);
-      v_linea_obj.put('turno', v_turno);
+      v_linea_obj.put('conductores', v_conductores);
       v_linea_obj.put('tarifas', v_tarifas);
       v_linea_obj.put('paradas', v_arr_paradas);
       v_resultado.append(v_linea_obj);

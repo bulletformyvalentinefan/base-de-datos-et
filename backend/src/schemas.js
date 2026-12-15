@@ -32,6 +32,7 @@ export const crearRecorridoBody = z.object({
     nombre: z.string().trim().min(2, "Conductor inválido.").max(80, "Conductor inválido."),
     patente: z.string().trim().min(4, "Patente inválida.").max(12, "Patente inválida.").transform((v) => v.toUpperCase())
   }),
+  id_linea: z.string("Línea inválida.").trim().min(1, "Línea inválida.").max(10, "Línea inválida."),
   paradas: z.array(paradaSchema).min(2, "El recorrido necesita al menos 2 paradas.").max(12, "Máximo 12 paradas."),
   trazado: trazadoSchema.optional()
 });

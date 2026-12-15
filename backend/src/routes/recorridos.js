@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { coleccion } from "../db/mongo.js";
+import { bindIn, conOracle } from "../db/oracle.js";
 import { escaparRegex, opDelete, opInsert, opPush } from "../lib/operaciones.js";
 import { leerBody, validar } from "../lib/http.js";
 import {
@@ -35,6 +36,24 @@ function errorRecorridoDuplicado(error) {
   return new HTTPException(409, { message: "Ya existe un recorrido con ese identificador." });
 }
 
+// Las tarifas de un recorrido nuevo son las de la línea de su conductor, calculadas en Oracle.
+async function tarifasDeLinea(linea) {
+  const fila = await conOracle(async (conn) => {
+    const res = await conn.execute(
+      `SELECT PKG_RECORRIDOS.FN_CALCULAR_TARIFA(:linea, 'NORMAL') AS NORMAL,
+              PKG_RECORRIDOS.FN_CALCULAR_TARIFA(:linea, 'ESTUDIANTE') AS ESTUDIANTE,
+              PKG_RECORRIDOS.FN_CALCULAR_TARIFA(:linea, 'ADULTO_MAYOR') AS ADULTO_MAYOR
+         FROM DUAL`,
+      { linea: bindIn(linea) }
+    );
+    return res.rows[0];
+  });
+  return {
+    tarifa_normal: fila.NORMAL,
+    descuentos: { estudiante: fila.ESTUDIANTE, adulto_mayor: fila.ADULTO_MAYOR }
+  };
+}
+
 recorridosRouter.get("/", async (c) => {
   const docs = await recorridos().find({}).sort({ _id: 1 }).toArray();
   return c.json({ recorridos: docs.map(sinId) });
@@ -42,6 +61,7 @@ recorridosRouter.get("/", async (c) => {
 
 recorridosRouter.post("/", async (c) => {
   const body = await leerBody(c, crearRecorridoBody);
+  const tarifas = await tarifasDeLinea(body.id_linea);
   const contador = await contadores().findOneAndUpdate(
     { _id: "recorrido" },
     { $inc: { secuencia: 1 } },
@@ -53,8 +73,7 @@ recorridosRouter.post("/", async (c) => {
     nombre: body.nombre,
     color: body.color,
     conductor: body.conductor,
-    tarifa_normal: 800,
-    descuentos: { estudiante: 250, adulto_mayor: 150 },
+    ...tarifas,
     paradas: body.paradas,
     trazado: body.trazado || body.paradas.map((p) => [p.lat, p.lng]),
     reportes_hora_pico: [],

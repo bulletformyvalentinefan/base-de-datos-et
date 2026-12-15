@@ -16,6 +16,7 @@ describe("validación de recorridos", () => {
       nombre: "Línea 21",
       color: "#2F5FA8",
       conductor: { nombre: "Ana Pérez", patente: "abcd-12" },
+      id_linea: "5",
       paradas: [parada, { nombre: "Terminal", lat: -41.47674, lng: -72.94979 }]
     });
     expect(res.success).toBe(true);
@@ -27,9 +28,21 @@ describe("validación de recorridos", () => {
       nombre: "Línea 21",
       color: "#2F5FA8",
       conductor: { nombre: "Ana Pérez", patente: "ABCD-12" },
+      id_linea: "5",
       paradas: [parada]
     });
     expect(res.success).toBe(false);
+  });
+
+  test("exige la línea para calcular las tarifas", () => {
+    const res = crearRecorridoBody.safeParse({
+      nombre: "Línea 21",
+      color: "#2F5FA8",
+      conductor: { nombre: "Ana Pérez", patente: "ABCD-12" },
+      paradas: [parada, { nombre: "Terminal", lat: -41.47674, lng: -72.94979 }]
+    });
+    expect(res.success).toBe(false);
+    expect(mensajeValidacion(res.error)).toContain("id_linea");
   });
 
   test("valida hora y tipo de comentario", () => {

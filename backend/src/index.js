@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { config } from "./config.js";
 import { conectarMongo, pingMongo, cerrarMongo } from "./db/mongo.js";
 import { conectarOracle, pingOracle, cerrarOracle } from "./db/oracle.js";
+import { adminRouter } from "./routes/admin.js";
 import { authRouter } from "./routes/auth.js";
 import { catalogoRouter } from "./routes/catalogo.js";
 import { recorridosRouter } from "./routes/recorridos.js";
@@ -48,6 +49,7 @@ app.get("/api/health", async (c) => {
 });
 
 app.route("/api/auth", authRouter);
+app.route("/api/admin", adminRouter);
 app.route("/api/catalogo", catalogoRouter);
 app.route("/api/recorridos", recorridosRouter);
 

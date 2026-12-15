@@ -42,7 +42,11 @@
     authCorreo: "",
     authMensaje: "",
     catalogoConductores: [],
-    catalogoError: ""
+    catalogoError: "",
+    lineas: null,
+    lineasError: "",
+    admin: null,
+    adminError: ""
   };
 
   // ---------- referencias y mapa ----------
@@ -92,6 +96,10 @@
     if (!m) return String(fecha);
     const meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
     return `${parseInt(m[3], 10)} ${meses[parseInt(m[2], 10) - 1] || ""}`.trim();
+  }
+
+  function formatearFechaHora(iso) {
+    return new Date(iso).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "medium" });
   }
 
   function fechaHoyISO() {
@@ -248,7 +256,7 @@
   // ---------- barra de recorridos ----------
   function renderRouteBar() {
     const chips = state.recorridos.map((r) => {
-      const activo = state.view !== "new" && r.id_recorrido === state.selectedId;
+      const activo = state.view !== "new" && state.view !== "lineas" && r.id_recorrido === state.selectedId;
       return `<button type="button" class="route-chip" data-route="${esc(r.id_recorrido)}" aria-pressed="${activo}">
         <span class="chip-num" style="--c:${esc(r.color)}">${esc(r.id_recorrido)}</span>
         <span>${esc(r.nombre)}</span>
@@ -258,6 +266,9 @@
     routeBarEl.innerHTML = `<div class="route-scroll" id="route-scroll">${chips}</div>` +
       `<button type="button" class="route-chip route-chip--new" data-action="new" aria-pressed="${state.view === "new"}">
         <span class="chip-plus" aria-hidden="true">＋</span><span>Nuevo</span>
+      </button>` +
+      `<button type="button" class="route-chip route-chip--new" data-action="open-lineas" aria-pressed="${state.view === "lineas"}">
+        <span class="chip-plus" aria-hidden="true">≡</span><span>Líneas</span>
       </button>`;
 
     const sc = routeBarEl.querySelector(".route-scroll");
@@ -540,7 +551,8 @@
           </div>
         </div>
         <div class="panel-foot">
-          <button class="btn btn-primary" type="button" data-action="logout">Cerrar sesión</button>
+          ${state.usuario.admin ? `<button class="btn btn-primary" type="button" data-action="open-admin">Cuentas y auditoría</button>` : ""}
+          <button class="btn ${state.usuario.admin ? "btn-secondary" : "btn-primary"}" type="button" data-action="logout">Cerrar sesión</button>
           <button class="btn btn-secondary" type="button" data-action="back-route">Volver al mapa</button>
         </div>`;
     }
@@ -633,7 +645,7 @@
       return;
     }
 
-    state.usuario = { usuario: data.usuario || usuario, nombre: data.nombre || usuario };
+    state.usuario = { usuario: data.usuario || usuario, nombre: data.nombre || usuario, admin: data.admin === true };
     state.authClave = "";
     state.authMensaje = "";
     state.formError = "";
@@ -679,6 +691,88 @@
     state.authCorreo = "";
     state.formError = "";
     renderPanel({ focus: true });
+  }
+
+  function panelLineas() {
+    const lineas = state.lineas;
+    let cuerpo;
+    if (state.lineasError) {
+      cuerpo = `<p class="form-error" role="alert">${esc(state.lineasError)}</p>`;
+    } else if (!lineas) {
+      cuerpo = `<p class="hint">Consultando Oracle…</p>`;
+    } else {
+      cuerpo = lineas.lista.map((l) => `<section class="section" aria-label="Línea ${esc(l.id_linea)}">
+          <h3 class="line-head"><span class="chip-num" style="--c:${esc(l.color)}">${esc(l.id_linea)}</span>${esc(l.nombre)}</h3>
+          ${l.conductores.map((c) => `<p class="driver"><span><strong>${esc(c.nombre)}</strong> · turno ${esc(c.turno.toLowerCase())}</span><span class="plate">${esc(c.patente)}</span></p>`).join("")}
+          <p class="trip"><span class="trip-label">Paradas</span>${l.paradas.map(esc).join(' <span class="trip-arrow" aria-hidden="true">→</span> ')}</p>
+          <div class="fares line-fares">
+            <div class="fare"><span class="fare-label">Normal</span><span class="fare-value">${clp(l.tarifas.normal)}</span></div>
+            <div class="fare"><span class="fare-label">Estudiante</span><span class="fare-value">${clp(l.tarifas.estudiante)}</span></div>
+            <div class="fare"><span class="fare-label">Adulto mayor</span><span class="fare-value">${clp(l.tarifas.adulto_mayor)}</span></div>
+          </div>
+        </section>`).join("");
+    }
+    const resumen = lineas
+      ? `${lineas.lista.length} líneas activas y ${lineas.totalParadas} paradas registradas por la empresa en Oracle. Las paradas que agregan los pasajeros en el mapa no se cuentan aquí.`
+      : "Datos registrados por la empresa en Oracle.";
+
+    return `<div class="panel-scroll">
+        <div class="panel-view">
+          <p class="eyebrow">Datos de la empresa</p>
+          <h2 class="route-title stop-title" tabindex="-1">Resumen de líneas</h2>
+          <p class="hint" style="margin-top:8px">${resumen}</p>
+          ${cuerpo}
+        </div>
+      </div>
+      <div class="panel-foot">
+        <button class="btn btn-secondary" type="button" data-action="back-route">Volver al mapa</button>
+      </div>`;
+  }
+
+  function panelAdmin() {
+    const datos = state.admin;
+    const error = state.adminError ? `<p class="form-error" role="alert">${esc(state.adminError)}</p>` : "";
+    let cuerpo = "";
+    if (datos) {
+      const cuentas = datos.cuentas.map((c) => `<li class="comment-record account-row">
+          <div>
+            <p class="comment-meta"><span class="comment-author">${esc(c.usuario)}</span><span class="comment-date">· ${esc(c.nombre)}</span></p>
+            <p class="account-state${c.bloqueada ? " account-state--blocked" : ""}">${esc(c.detalle)}</p>
+          </div>
+          ${c.bloqueada ? `<button class="filter-chip" type="button" data-action="desbloquear" data-usuario="${esc(c.usuario)}">Desbloquear</button>` : ""}
+        </li>`).join("");
+      const registros = datos.auditoria.map((a) => `<li class="comment-record">
+          <p class="comment-meta"><span class="comment-kind">${esc(a.tabla)} · ${esc(a.accion)}</span><span class="comment-date">· ${esc(formatearFechaHora(a.fecha))}</span></p>
+          <p class="audit-msg">${esc(a.detalle)}</p>
+        </li>`).join("");
+      cuerpo = `<section class="section" aria-label="Cuentas">
+          <h3 class="section-title">Cuentas <span class="section-note">${datos.cuentas.length} registradas</span></h3>
+          <ul class="comment-list">${cuentas}</ul>
+        </section>
+        <section class="section" aria-label="Auditoría">
+          <h3 class="section-title">Auditoría <span class="section-note">últimos ${datos.auditoria.length} registros</span></h3>
+          ${registros ? `<ul class="comment-list">${registros}</ul>` : `<p class="hint">No hay registros de auditoría.</p>`}
+          <button class="btn-link btn-link--danger" type="button" data-action="limpiar-auditoria">Eliminar registros de más de 90 días</button>
+        </section>`;
+    } else if (!error) {
+      cuerpo = `<p class="hint">Consultando Oracle…</p>`;
+    }
+
+    return `<div class="panel-scroll">
+        <div class="panel-view">
+          <p class="eyebrow">Administración</p>
+          <h2 class="route-title stop-title" tabindex="-1">Cuentas y auditoría</h2>
+          <p class="hint" style="margin-top:8px">Una cuenta se bloquea sola al tercer intento fallido. Cada cambio queda registrado en la auditoría.</p>
+          ${error}
+          ${cuerpo}
+        </div>
+      </div>
+      <div class="panel-foot">
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" data-action="open-admin">Actualizar</button>
+          <button class="btn btn-secondary" type="button" data-action="back-route">Volver al mapa</button>
+        </div>
+      </div>`;
   }
 
   function panelAgregarParada() {
@@ -748,6 +842,7 @@
             <div class="field">
               <label for="nr-conductor">Conductor y vehículo</label>
               <select id="nr-conductor" name="conductor" data-field="conductorId">${opcionesConductor}</select>
+              <span class="trazo-status">Oracle calcula las tarifas según la línea del conductor.</span>
             </div>
             <div class="field">
               <span class="field-label">Color en el mapa</span>
@@ -776,6 +871,12 @@
       return state.usuario
         ? { color: "#172026", badge: "ID", title: "Cuenta", sub: `${state.usuario.nombre || state.usuario.usuario} · sesión activa` }
         : { color: "#172026", badge: "ID", title: "Cuenta", sub: state.authModo === "registro" ? "Crea tu cuenta de pasajero" : "Ingresa a tu cuenta" };
+    }
+    if (state.view === "lineas") {
+      return { color: "#172026", badge: "≡", title: "Resumen de líneas", sub: "Datos de la empresa en Oracle" };
+    }
+    if (state.view === "admin") {
+      return { color: "#172026", badge: "ID", title: "Cuentas y auditoría", sub: "Administración" };
     }
     if (state.loading) {
       return { color: "#172026", badge: "…", title: "Cargando recorridos", sub: "Conectando con las bases de datos" };
@@ -855,6 +956,8 @@
   function renderPanel({ focus = false } = {}) {
     let html = "";
     if (state.view === "account") html = panelCuenta();
+    else if (state.view === "lineas") html = panelLineas();
+    else if (state.view === "admin") html = panelAdmin();
     else if (state.view === "new") html = panelNuevo();
     else if (state.view === "report") html = panelReporte();
     else if (state.view === "comment") html = panelComentario();
@@ -1250,6 +1353,100 @@
     }
   }
 
+  async function abrirLineas() {
+    prepararVista("lineas");
+    state.lineasError = "";
+    renderAll({ focusPanel: true });
+    try {
+      const [lista, estadisticas] = await Promise.all([
+        api("/api/catalogo/lineas"),
+        api("/api/catalogo/estadisticas")
+      ]);
+      state.lineas = { lista, totalParadas: estadisticas.total_paradas };
+    } catch (err) {
+      state.lineasError = err.message;
+    }
+    if (state.view === "lineas") renderPanel();
+  }
+
+  async function abrirAdmin() {
+    prepararVista("admin");
+    renderAll({ focusPanel: true });
+    await cargarAdmin();
+  }
+
+  async function cargarAdmin() {
+    state.adminError = "";
+    try {
+      const [{ cuentas }, { auditoria }] = await Promise.all([
+        api("/api/admin/cuentas"),
+        api("/api/admin/auditoria")
+      ]);
+      state.admin = { cuentas, auditoria };
+    } catch (err) {
+      state.admin = null;
+      state.adminError = err.message;
+    }
+    if (state.view !== "admin") return;
+    const scroller = panelEl.querySelector(".panel-scroll");
+    const top = scroller ? scroller.scrollTop : 0;
+    renderPanel();
+    panelEl.querySelector(".panel-scroll").scrollTop = top;
+  }
+
+  async function desbloquearCuenta(usuario) {
+    try {
+      const data = await api(`/api/admin/cuentas/${encodeURIComponent(usuario)}/desbloquear`, { method: "POST" });
+      showToast(`${usuario}: ${data.mensaje}`);
+    } catch (err) {
+      showToast(`No se pudo desbloquear: ${err.message}`);
+    }
+    await cargarAdmin();
+  }
+
+  async function limpiarAuditoria() {
+    try {
+      const { eliminados } = await api("/api/admin/auditoria/limpiar", { method: "POST" });
+      showToast(eliminados === 1 ? "1 registro antiguo eliminado" : `${eliminados} registros antiguos eliminados`);
+    } catch (err) {
+      showToast(`No se pudo limpiar la auditoría: ${err.message}`);
+    }
+    await cargarAdmin();
+  }
+
+  async function cerrarSesion() {
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (err) {
+      showToast(`No se pudo cerrar la sesión: ${err.message}`);
+      return;
+    }
+    state.usuario = null;
+    state.admin = null;
+    state.authUsuario = "";
+    state.authClave = "";
+    state.authMensaje = "";
+    state.formError = "";
+    state.authModo = "login";
+    state.view = "route";
+    renderAll();
+    showToast("Sesión cerrada");
+  }
+
+  // Deja limpio cualquier formulario a medias antes de abrir una vista de consulta.
+  function prepararVista(vista) {
+    clearToast();
+    abrirPanel();
+    nuevoTrazoSeq++;
+    state.view = vista;
+    state.stopIndex = null;
+    state.pendingStop = null;
+    state.pendingName = "";
+    state.nuevo = null;
+    state.formError = "";
+    quitarGhost();
+  }
+
   async function cargarDatosIniciales() {
     state.loading = true;
     state.loadError = "";
@@ -1536,6 +1733,7 @@
           nombre,
           color: n.color,
           conductor: { nombre: cond.nombre, patente: cond.patente },
+          id_linea: cond.id_linea,
           paradas: paradasPayload,
           trazado: trazadoFinal
         })
@@ -1675,15 +1873,13 @@
         renderPanel({ focus: true });
       }
     } else if (action === "logout") {
-      state.usuario = null;
-      state.authUsuario = "";
-      state.authClave = "";
-      state.authMensaje = "";
-      state.formError = "";
-      state.authModo = "login";
-      state.view = "route";
-      renderAll();
-      showToast("Sesión cerrada");
+      cerrarSesion();
+    } else if (action === "open-admin") {
+      abrirAdmin();
+    } else if (action === "desbloquear") {
+      desbloquearCuenta(btn.dataset.usuario);
+    } else if (action === "limpiar-auditoria") {
+      limpiarAuditoria();
     } else if (action === "reload") {
       cargarDatosIniciales();
     } else if (action === "open-report") {
@@ -1865,6 +2061,7 @@
     }
     const newBtn = e.target.closest('[data-action="new"]');
     if (newBtn) startNewRoute();
+    if (e.target.closest('[data-action="open-lineas"]')) abrirLineas();
   });
 
   // ---------- eventos del mapa ----------
@@ -2062,7 +2259,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     clearToast();
-    if (state.view === "report" || state.view === "comment" || state.view === "add-stop" || state.view === "new" || state.view === "account") {
+    if (state.view === "report" || state.view === "comment" || state.view === "add-stop" || state.view === "new" || state.view === "account" || state.view === "lineas" || state.view === "admin") {
       cancelarFormulario();
     } else if (state.stopIndex != null) {
       state.stopIndex = null;

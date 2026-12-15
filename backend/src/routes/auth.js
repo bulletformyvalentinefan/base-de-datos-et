@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { bindIn, bindOutNumero, bindOutTexto, conOracle } from "../db/oracle.js";
 import { leerBody, validar } from "../lib/http.js";
+import { abrirSesion, cerrarSesion, esAdmin } from "../lib/sesion.js";
 import { loginBody, registroBody, usuarioParamsSchema } from "../schemas.js";
 
 export const authRouter = new Hono();
@@ -21,12 +22,21 @@ authRouter.post("/login", async (c) => {
     return res.outBinds;
   }, { commit: true });
 
+  const ok = Number(out.exito) === 1;
+  if (ok) abrirSesion(c, usuario);
+
   return c.json({
-    ok: Number(out.exito) === 1,
+    ok,
     mensaje: out.mensaje,
     nombre: out.nombre || null,
-    usuario
+    usuario,
+    admin: ok && await esAdmin(usuario)
   });
+});
+
+authRouter.post("/logout", (c) => {
+  cerrarSesion(c);
+  return c.json({ ok: true });
 });
 
 authRouter.post("/registro", async (c) => {
@@ -60,11 +70,4 @@ authRouter.get("/estado/:usuario", async (c) => {
     return res.rows[0].ESTADO;
   });
   return c.json({ usuario, estado });
-});
-
-authRouter.post("/mantenimiento/auditoria", async (c) => {
-  await conOracle(async (conn) => {
-    await conn.execute("BEGIN PKG_CUENTAS.PR_LIMPIAR_AUDITORIA; END;");
-  }, { commit: true });
-  return c.json({ ok: true });
 });
