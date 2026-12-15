@@ -13,6 +13,7 @@ Aplicación Full Stack para pasajeros del transporte público de Puerto Montt: m
 ## Levantar con Docker
 
 ```bash
+cp .env.example .env         # crear credenciales locales (no se versiona .env)
 docker compose up -d --build
 docker compose ps            # los 3 contenedores deben quedar healthy
 docker compose logs -f app   # logs del backend/frontend
