@@ -1,3 +1,10 @@
+// ============================================================
+// ORACLE · ADMINISTRACIÓN DE CUENTAS Y AUDITORÍA
+//   GET  /cuentas              -> FN_ESTADO_CUENTA por cada cuenta
+//   POST /cuentas/:usuario/... -> PR_DESBLOQUEAR_CUENTA (procedure)
+//   GET  /auditoria            -> registros generados por los triggers
+//   POST /auditoria/limpiar    -> PR_LIMPIAR_AUDITORIA (procedure sin parámetros)
+// ============================================================
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bindIn, bindOutNumero, bindOutTexto, conOracle } from "../db/oracle.js";

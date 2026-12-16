@@ -1,7 +1,21 @@
-// Inicialización/reset de MongoDB para Tu Recorrido.
-// Uso: mongosh "<uri>" db/mongo/init/01_seed.js
+// ============================================================
+// MONGODB · 01_seed.js
+// CONCEPTOS DE LA RÚBRICA QUE SE DEMUESTRAN AQUÍ:
+//   • Modelo NoSQL documental: colección "recorridos"
+//   • Datos embebidos (paradas, trazado, reportes, comentarios) en un solo documento
+//   • Colección "contadores" para generar IDs secuenciales de forma atómica ($inc)
+//   • Índices únicos: id_recorrido y nombre (collation "es")
+//   • Operaciones base: deleteMany + insertMany + replaceOne
+// JUSTIFICACIÓN DEL MODELO:
+//   Todo lo que se consulta y actualiza junto vive en el mismo documento;
+//   así cada cambio (agregar parada, comentario o reporte) es atómico sin JOIN.
+// USO: mongosh "<uri>" db/mongo/init/01_seed.js
+// ============================================================
 const dbRecorrido = db.getSiblingDB("tu_recorrido");
 
+// ============================================================
+// BLOQUE 1 · USUARIO DE APLICACIÓN
+// ============================================================
 const appUser = process.env.MONGO_APP_USER || "tu_recorrido_app";
 const appPass = process.env.MONGO_APP_PASSWORD;
 if (!appPass) {
@@ -19,6 +33,10 @@ try {
   print(`Usuario ${appUser} ya existe: ${error.message}`);
 }
 
+// ============================================================
+// BLOQUE 2 · TRAZADOS GEOGRÁFICOS
+// Cada trazado es un arreglo embebido de pares [latitud, longitud].
+// ============================================================
 const trazados = {
   "104": [
     [-41.47674, -72.94979], [-41.47489, -72.94801], [-41.47411, -72.94863],
@@ -50,6 +68,11 @@ const trazados = {
   ]
 };
 
+// ============================================================
+// BLOQUE 3 · COLECCIÓN "recorridos" (DATOS EMBEBIDOS)
+// Cada documento contiene todo el recorrido y sus colecciones internas:
+// paradas[], trazado[], reportes_hora_pico[] y comentarios[].
+// ============================================================
 const recorridos = [
   {
     id_recorrido: "104",
@@ -123,14 +146,26 @@ const recorridos = [
   }
 ];
 
+// ============================================================
+// BLOQUE 4 · CARGA INICIAL (DELETE + INSERT)
+// ============================================================
 dbRecorrido.recorridos.deleteMany({});
 dbRecorrido.recorridos.insertMany(recorridos);
+
+// ============================================================
+// BLOQUE 5 · CONTADORES ATÓMICOS PARA IDs
+// El backend usa findOneAndUpdate + $inc sobre este documento.
+// ============================================================
 dbRecorrido.contadores.replaceOne(
   { _id: "recorrido" },
   { _id: "recorrido", secuencia: 900 },
   { upsert: true }
 );
 
+// ============================================================
+// BLOQUE 6 · ÍNDICES
+// id_recorrido único y nombre único con collation en español.
+// ============================================================
 dbRecorrido.recorridos.createIndex(
   { id_recorrido: 1 },
   { unique: true, name: "uq_recorrido_id" }

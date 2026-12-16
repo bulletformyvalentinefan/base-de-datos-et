@@ -1,3 +1,10 @@
+// ============================================================
+// ORACLE · INTEGRACIÓN DE PKG_RECORRIDOS DESDE LA API
+//   GET /conductores      -> PR_LISTAR_CONDUCTORES (cursor + RECORD + JSON)
+//   GET /lineas           -> PR_RESUMEN_LINEAS (cursores anidados + VARRAY)
+//   GET /tarifa/:linea/:tipo -> FN_CALCULAR_TARIFA (función)
+//   GET /estadisticas     -> FN_TOTAL_PARADAS (función sin parámetros)
+// ============================================================
 import { Hono } from "hono";
 import { bindIn, bindOutTexto, conOracle } from "../db/oracle.js";
 import { validar } from "../lib/http.js";

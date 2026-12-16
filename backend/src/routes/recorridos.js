@@ -13,6 +13,20 @@ import {
   restaurarBody
 } from "../schemas.js";
 
+// ============================================================
+// MONGODB · CRUD COMPLETO DE RECORRIDOS (desde el backend)
+// MAPA PARA LA DEFENSA:
+//   CREATE  -> POST /                 : $inc contador + insertOne
+//   CREATE  -> POST /restaurar        : insertOne (deshacer eliminación)
+//   READ    -> GET  /                 : find({}).sort(...).toArray()
+//   UPDATE  -> POST /:id/reportes     : findOneAndUpdate + $push
+//   UPDATE  -> POST /:id/paradas      : findOneAndUpdate + $push
+//   UPDATE  -> POST /:id/comentarios  : findOneAndUpdate + $push
+//   DELETE  -> DELETE /:id            : findOneAndDelete
+// Otros conceptos: documento embebido, proyección sin _id, validación Zod,
+// filtros atómicos y control de duplicados por índice único (código 11000).
+// ============================================================
+
 export const recorridosRouter = new Hono();
 
 const recorridos = () => coleccion("recorridos");
@@ -36,7 +50,8 @@ function errorRecorridoDuplicado(error) {
   return new HTTPException(409, { message: "Ya existe un recorrido con ese identificador." });
 }
 
-// Las tarifas de un recorrido nuevo son las de la línea de su conductor, calculadas en Oracle.
+// [INTEGRACIÓN ORACLE -> MONGODB] Las tarifas se calculan con PKG_RECORRIDOS.FN_CALCULAR_TARIFA
+// y luego se guardan dentro del documento del recorrido en MongoDB.
 async function tarifasDeLinea(linea) {
   const fila = await conOracle(async (conn) => {
     const res = await conn.execute(
@@ -54,11 +69,13 @@ async function tarifasDeLinea(linea) {
   };
 }
 
+// [READ] Lista todos los documentos de la colección recorridos.
 recorridosRouter.get("/", async (c) => {
   const docs = await recorridos().find({}).sort({ _id: 1 }).toArray();
   return c.json({ recorridos: docs.map(sinId) });
 });
 
+// [CREATE] Genera ID atómico con $inc y crea el documento completo con insertOne.
 recorridosRouter.post("/", async (c) => {
   const body = await leerBody(c, crearRecorridoBody);
   const tarifas = await tarifasDeLinea(body.id_linea);
@@ -90,6 +107,7 @@ recorridosRouter.post("/", async (c) => {
   return c.json({ recorrido: doc, operacion: opInsert(doc) }, 201);
 });
 
+// [CREATE / DESHACER] Vuelve a insertar un recorrido eliminado (botón Deshacer).
 recorridosRouter.post("/restaurar", async (c) => {
   const { recorrido } = await leerBody(c, restaurarBody);
   const doc = {
@@ -115,6 +133,7 @@ recorridosRouter.post("/restaurar", async (c) => {
   return c.json({ recorrido: doc, operacion: opInsert(doc) }, 201);
 });
 
+// [UPDATE] Agrega un reporte de hora punta con findOneAndUpdate + $push.
 recorridosRouter.post("/:id/reportes", async (c) => {
   const id = idDe(c);
   const body = await leerBody(c, reporteBody);
@@ -135,6 +154,7 @@ recorridosRouter.post("/:id/reportes", async (c) => {
   return c.json({ recorrido: doc, operacion: opPush(id, "reportes_hora_pico", reporte) });
 });
 
+// [UPDATE] Agrega una parada con validación atómica de duplicados/límite + $push.
 recorridosRouter.post("/:id/paradas", async (c) => {
   const id = idDe(c);
   const parada = await leerBody(c, paradaSchema);
@@ -163,6 +183,7 @@ recorridosRouter.post("/:id/paradas", async (c) => {
   return c.json({ recorrido: doc, operacion: opPush(id, "paradas", parada) });
 });
 
+// [UPDATE] Agrega un comentario (recorrido/conductor) con $push.
 recorridosRouter.post("/:id/comentarios", async (c) => {
   const id = idDe(c);
   const body = await leerBody(c, comentarioBody);
@@ -184,6 +205,7 @@ recorridosRouter.post("/:id/comentarios", async (c) => {
   return c.json({ recorrido: doc, comentario, operacion: opPush(id, "comentarios", comentario) });
 });
 
+// [DELETE] Elimina el documento y devuelve el recorrido eliminado.
 recorridosRouter.delete("/:id", async (c) => {
   const id = idDe(c);
   const doc = await recorridos().findOneAndDelete({ id_recorrido: id });

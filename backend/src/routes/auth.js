@@ -1,3 +1,9 @@
+// ============================================================
+// ORACLE · INTEGRACIÓN DE PKG_CUENTAS DESDE LA API
+//   POST /login    -> PKG_CUENTAS.PR_LOGIN (cursor + excepción E_CUENTA_BLOQUEADA)
+//   POST /registro -> PKG_CUENTAS.PR_REGISTRAR_USUARIO (DML + excepciones)
+//   GET  /estado   -> PKG_CUENTAS.FN_ESTADO_CUENTA (función almacenada)
+// ============================================================
 import { Hono } from "hono";
 import { bindIn, bindOutNumero, bindOutTexto, conOracle } from "../db/oracle.js";
 import { leerBody, validar } from "../lib/http.js";

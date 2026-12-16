@@ -1,3 +1,9 @@
+// ============================================================
+// ORACLE · CONEXIÓN Y HELPERS DE LLAMADA A PL/SQL
+// - createPool: pool de conexiones hacia Oracle Free
+// - conOracle: maneja commit/rollback y cierre de conexión
+// - bindIn / bindOutNumero / bindOutTexto: bindings para llamar packages
+// ============================================================
 import oracledb from "oracledb";
 import { config } from "../config.js";
 

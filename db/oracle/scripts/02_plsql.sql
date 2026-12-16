@@ -2,9 +2,33 @@ SET DEFINE OFF
 SET SQLBLANKLINES ON
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 
--- Paquetes, cursores, excepciones y triggers de Tu Recorrido.
+-- ============================================================
+-- ORACLE · 02_plsql.sql
+-- GUÍA RÁPIDA DE CONCEPTOS PARA LA DEFENSA:
+--   PKG_CUENTAS
+--     ├─ PR_REGISTRAR_USUARIO : INSERT + SAVEPOINT + excepciones predefinidas
+--     ├─ PR_LOGIN             : cursor con parámetro + excepción definida E_CUENTA_BLOQUEADA
+--     ├─ PR_DESBLOQUEAR_CUENTA, PR_LIMPIAR_AUDITORIA
+--     └─ FN_ESTADO_CUENTA, FN_ES_ADMIN : funciones almacenadas
+--   TRIGGERS
+--     ├─ TRG_BLOQUEA_CUENTA        : trigger de fila (regla de 3 intentos)
+--     ├─ TRG_AUDITORIA_CUENTA      : trigger de fila (auditoría de cambios)
+--     └─ TRG_AUDITORIA_USUARIO_INS : trigger de sentencia (audita INSERT masivo)
+--   PKG_RECORRIDOS
+--     ├─ T_CONDUCTOR_REC      : RECORD compuesto
+--     ├─ T_LISTA_PARADAS      : VARRAY (definido en 01_schema.sql)
+--     ├─ FN_CALCULAR_TARIFA   : función con excepciones y RAISE_APPLICATION_ERROR
+--     ├─ PR_LISTAR_CONDUCTORES: cursor con parámetro + RECORD + LOOP + JSON
+--     └─ PR_RESUMEN_LINEAS    : cursor sin parámetro + 2 cursores con parámetro +
+--                               loops anidados + VARRAY + JSON_OBJECT_T/ARRAY_T
+-- ============================================================
 
+-- ============================================================
+-- PACKAGE 1 · PKG_CUENTAS
+-- Especificación: declara procedimientos, funciones y la excepción propia.
+-- ============================================================
 CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
+  -- [EXCEPCIÓN DEFINIDA POR USUARIO] Se lanza cuando la cuenta está bloqueada.
   E_CUENTA_BLOQUEADA EXCEPTION;
 
   PROCEDURE PR_REGISTRAR_USUARIO(
@@ -39,8 +63,12 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
 END PKG_CUENTAS;
 /
 
+-- ============================================================
+-- CUERPO DE PKG_CUENTAS
+-- ============================================================
 CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
 
+  -- [FUNCIÓN AUXILIAR] Calcula el hash SHA-256 de la contraseña.
   FUNCTION FN_HASH(p_clave IN VARCHAR2) RETURN VARCHAR2 IS
     v_hash VARCHAR2(64);
   BEGIN
@@ -49,7 +77,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     RETURN v_hash;
   END FN_HASH;
 
-  -- Normaliza el RUT a la forma sin puntos: 12345678-9 / 12345678-K.
+  -- [FUNCIÓN AUXILIAR] Normaliza el RUT a la forma sin puntos: 12345678-9 / 12345678-K.
   FUNCTION FN_NORMALIZAR_RUT(p_rut IN VARCHAR2) RETURN VARCHAR2 IS
     v_sin VARCHAR2(30) := UPPER(REPLACE(REPLACE(REPLACE(TRIM(p_rut), '.', ''), ' ', ''), '-', ''));
   BEGIN
@@ -59,6 +87,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     RETURN SUBSTR(v_sin, 1, LENGTH(v_sin) - 1) || '-' || SUBSTR(v_sin, -1);
   END FN_NORMALIZAR_RUT;
 
+  -- [PROCEDURE] Registra usuario + cuenta + rol en una transacción con SAVEPOINT.
+  -- Excepciones predefinidas usadas: DUP_VAL_ON_INDEX y NO_DATA_FOUND.
   PROCEDURE PR_REGISTRAR_USUARIO(
     p_nombre  IN  VARCHAR2,
     p_rut     IN  VARCHAR2,
@@ -99,8 +129,9 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     VALUES (v_id_usuario, v_id_rol);
 
     p_exito := 1;
-    p_mensaje := 'Cuenta creada. Ya puedes ingresar con tu nombre, RUT y contraseña.';
+    p_mensaje := 'Cuenta creada. Ya puedes ingresar con tu RUT y contraseña.';
   EXCEPTION
+    -- [EXCEPCIONES PREDEFINIDAS] Deshacen solo hasta el savepoint del registro.
     WHEN DUP_VAL_ON_INDEX THEN
       ROLLBACK TO sp_registro;
       p_exito := 0;
@@ -114,6 +145,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
       RAISE;
   END PR_REGISTRAR_USUARIO;
 
+  -- [PROCEDURE] Valida login por RUT + contraseña, registra intentos y bloquea cuenta.
+  -- Usa [CURSOR CON PARÁMETRO] c_cuenta(p_rut) y [EXCEPCIÓN DEFINIDA] E_CUENTA_BLOQUEADA.
   PROCEDURE PR_LOGIN(
     p_rut         IN  VARCHAR2,
     p_clave       IN  VARCHAR2,
@@ -122,6 +155,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     p_nombre_out  OUT VARCHAR2,
     p_usuario_out OUT VARCHAR2
   ) IS
+    -- [CURSOR CON PARÁMETRO] Devuelve la cuenta asociada a un RUT.
     CURSOR c_cuenta(p_rut VARCHAR2) IS
       SELECT c.id_cuenta, c.usuario, c.clave_hash, c.estado, c.intentos_fallidos, u.nombre
         FROM CUENTA c
@@ -147,6 +181,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     END IF;
     CLOSE c_cuenta;
 
+    -- [EXCEPCIÓN DEFINIDA POR USUARIO] Se captura en el bloque EXCEPTION de abajo.
     IF v_cuenta.estado = 'BLOQUEADA' THEN
       RAISE E_CUENTA_BLOQUEADA;
     END IF;
@@ -188,6 +223,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
       p_mensaje := 'Cuenta bloqueada tras 3 intentos fallidos. Contacta a un administrador para desbloquearla.';
   END PR_LOGIN;
 
+  -- [PROCEDURE] Desbloquea una cuenta y reinicia intentos fallidos.
   PROCEDURE PR_DESBLOQUEAR_CUENTA(
     p_usuario IN  VARCHAR2,
     p_exito   OUT NUMBER,
@@ -209,12 +245,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     END IF;
   END PR_DESBLOQUEAR_CUENTA;
 
+  -- [PROCEDURE] Limpia registros de auditoría de más de 90 días.
   PROCEDURE PR_LIMPIAR_AUDITORIA IS
   BEGIN
     DELETE FROM AUDITORIA
      WHERE fecha < SYSTIMESTAMP - INTERVAL '90' DAY;
   END PR_LIMPIAR_AUDITORIA;
 
+  -- [FUNCTION] Devuelve texto con estado e intentos fallidos de una cuenta.
   FUNCTION FN_ESTADO_CUENTA(p_usuario IN VARCHAR2) RETURN VARCHAR2 IS
     v_estado   CUENTA.estado%TYPE;
     v_intentos CUENTA.intentos_fallidos%TYPE;
@@ -230,7 +268,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
       RETURN 'NO_EXISTE';
   END FN_ESTADO_CUENTA;
 
-  -- Devuelve 1 si la cuenta está activa y tiene el rol ADMINISTRADOR; 0 en otro caso.
+  -- [FUNCTION] Devuelve 1 si la cuenta está activa y tiene el rol ADMINISTRADOR; 0 en otro caso.
   FUNCTION FN_ES_ADMIN(p_usuario IN VARCHAR2) RETURN NUMBER IS
     v_total NUMBER;
   BEGIN
@@ -249,7 +287,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
 END PKG_CUENTAS;
 /
 
--- Trigger de fila: bloquea la cuenta en el tercer intento fallido.
+-- ============================================================
+-- TRIGGERS · REGLAS DE NEGOCIO Y AUDITORÍA
+-- ============================================================
+
+-- [TRIGGER DE FILA] BEFORE UPDATE: bloquea la cuenta al tercer intento fallido.
 CREATE OR REPLACE TRIGGER TRG_BLOQUEA_CUENTA
 BEFORE UPDATE ON CUENTA
 FOR EACH ROW
@@ -264,7 +306,7 @@ BEGIN
 END;
 /
 
--- Trigger de fila: audita cada cambio de estado/intentos de una cuenta.
+-- [TRIGGER DE FILA] AFTER UPDATE: audita cada cambio de estado/intentos de CUENTA.
 CREATE OR REPLACE TRIGGER TRG_AUDITORIA_CUENTA
 AFTER UPDATE ON CUENTA
 FOR EACH ROW
@@ -286,7 +328,7 @@ BEGIN
 END;
 /
 
--- Trigger de sentencia: audita una inserción masiva en USUARIO una sola vez.
+-- [TRIGGER DE SENTENCIA] AFTER INSERT: audita una inserción en USUARIO una sola vez.
 CREATE OR REPLACE TRIGGER TRG_AUDITORIA_USUARIO_INS
 AFTER INSERT ON USUARIO
 BEGIN
@@ -295,7 +337,12 @@ BEGIN
 END;
 /
 
+-- ============================================================
+-- PACKAGE 2 · PKG_RECORRIDOS
+-- Especificación: tipos compuestos, funciones y procedimientos de consulta.
+-- ============================================================
 CREATE OR REPLACE PACKAGE PKG_RECORRIDOS AS
+  -- [RECORD] Estructura compuesta que representa un conductor con su vehículo y línea.
   TYPE T_CONDUCTOR_REC IS RECORD (
     id_conductor CONDUCTOR.id_conductor%TYPE,
     nombre       CONDUCTOR.nombre%TYPE,
@@ -306,26 +353,35 @@ CREATE OR REPLACE PACKAGE PKG_RECORRIDOS AS
     nombre_linea LINEA.nombre%TYPE
   );
 
+  -- [FUNCTION] Calcula tarifa normal/estudiante/adulto mayor con descuentos.
   FUNCTION FN_CALCULAR_TARIFA(
     p_id_linea      IN VARCHAR2,
     p_tipo_pasajero IN VARCHAR2
   ) RETURN NUMBER;
 
+  -- [FUNCTION SIN PARÁMETROS] Cuenta todas las paradas registradas.
   FUNCTION FN_TOTAL_PARADAS RETURN NUMBER;
 
+  -- [PROCEDURE] Lista conductores activos usando cursor + RECORD + JSON.
   PROCEDURE PR_LISTAR_CONDUCTORES(
     p_id_linea IN  VARCHAR2,
     p_json     OUT VARCHAR2
   );
 
+  -- [PROCEDURE] Genera resumen de líneas usando cursores anidados y VARRAY.
   PROCEDURE PR_RESUMEN_LINEAS(
     p_json OUT VARCHAR2
   );
 END PKG_RECORRIDOS;
 /
 
+-- ============================================================
+-- CUERPO DE PKG_RECORRIDOS
+-- ============================================================
 CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
 
+  -- [FUNCTION] Calcula la tarifa final aplicando el porcentaje de descuento.
+  -- [EXCEPCIONES] Usa NO_DATA_FOUND / TOO_MANY_ROWS y RAISE_APPLICATION_ERROR.
   FUNCTION FN_CALCULAR_TARIFA(
     p_id_linea      IN VARCHAR2,
     p_tipo_pasajero IN VARCHAR2
@@ -365,6 +421,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
       RAISE_APPLICATION_ERROR(-20012, 'Hay más de una tarifa base para la línea ' || p_id_linea, TRUE);
   END FN_CALCULAR_TARIFA;
 
+  -- [FUNCTION SIN PARÁMETROS] Devuelve COUNT(*) de la tabla PARADA.
   FUNCTION FN_TOTAL_PARADAS RETURN NUMBER IS
     v_total NUMBER;
   BEGIN
@@ -372,10 +429,12 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
     RETURN v_total;
   END FN_TOTAL_PARADAS;
 
+  -- [PROCEDURE] Recorre el cursor, carga cada fila en un RECORD y arma un JSON.
   PROCEDURE PR_LISTAR_CONDUCTORES(
     p_id_linea IN  VARCHAR2,
     p_json     OUT VARCHAR2
   ) IS
+    -- [CURSOR CON PARÁMETRO] Filtra opcionalmente por línea.
     CURSOR c_conductores(p_linea VARCHAR2) IS
       SELECT c.id_conductor, c.nombre, c.rut, v.patente, v.id_vehiculo, l.id_linea, l.nombre AS nombre_linea
         FROM CONDUCTOR c
@@ -386,12 +445,14 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
          AND (p_linea IS NULL OR a.id_linea = p_linea)
        ORDER BY l.id_linea, c.nombre;
 
+    -- [RECORD] Variable compuesta del tipo T_CONDUCTOR_REC.
     v_rec   T_CONDUCTOR_REC;
     v_item  JSON_OBJECT_T;
     v_lista JSON_ARRAY_T := JSON_ARRAY_T();
   BEGIN
     OPEN c_conductores(p_id_linea);
     LOOP
+      -- [LOOP + RECORD] Cada fila del cursor se guarda en el RECORD v_rec.
       FETCH c_conductores INTO v_rec;
       EXIT WHEN c_conductores%NOTFOUND;
 
@@ -409,6 +470,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
 
     p_json := v_lista.to_string;
   EXCEPTION
+    -- [EXCEPCIÓN] Garantiza cerrar el cursor explícito antes de propagar el error.
     WHEN OTHERS THEN
       IF c_conductores%ISOPEN THEN
         CLOSE c_conductores;
@@ -416,19 +478,24 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
       RAISE;
   END PR_LISTAR_CONDUCTORES;
 
+  -- [PROCEDURE] Genera JSON de todas las líneas con conductores, paradas y tarifas.
+  -- Usa: 1 cursor sin parámetro + 2 cursores con parámetro + 2 loops anidados y un VARRAY.
   PROCEDURE PR_RESUMEN_LINEAS(p_json OUT VARCHAR2) IS
+    -- [CURSOR SIN PARÁMETRO] Recorre todas las líneas activas.
     CURSOR c_lineas IS
       SELECT id_linea, nombre, color
         FROM LINEA
        WHERE estado = 'ACTIVA'
        ORDER BY id_linea;
 
+    -- [CURSOR CON PARÁMETRO] Paradas de una línea determinada.
     CURSOR c_paradas(p_linea VARCHAR2) IS
       SELECT nombre
         FROM PARADA
        WHERE id_linea = p_linea
        ORDER BY orden;
 
+    -- [CURSOR CON PARÁMETRO] Conductores/vehículos asignados a una línea.
     CURSOR c_asignacion(p_linea VARCHAR2) IS
       SELECT c.nombre AS conductor, v.patente, a.turno
         FROM ASIGNACION a
@@ -437,6 +504,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
        WHERE a.id_linea = p_linea
        ORDER BY a.id_asignacion;
 
+    -- [VARRAY] Almacena los nombres de las paradas de una línea.
     v_paradas     T_LISTA_PARADAS;
     v_linea_obj   JSON_OBJECT_T;
     v_tarifas     JSON_OBJECT_T;
@@ -445,8 +513,11 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
     v_arr_paradas JSON_ARRAY_T;
     v_resultado   JSON_ARRAY_T := JSON_ARRAY_T();
   BEGIN
+    -- [LOOP EXTERNO] Una iteración por cada línea activa (cursor sin parámetro).
     FOR rl IN c_lineas LOOP
+      -- [VARRAY] Se inicializa y llena con EXTEND; luego se convierte a JSON_ARRAY_T.
       v_paradas := T_LISTA_PARADAS();
+      -- [LOOP ANIDADO 1] Paradas de la línea actual (cursor con parámetro).
       FOR rp IN c_paradas(rl.id_linea) LOOP
         v_paradas.EXTEND;
         v_paradas(v_paradas.COUNT) := rp.nombre;
@@ -454,6 +525,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
 
       -- Una línea puede tener varios conductores asignados en distintos turnos.
       v_conductores := JSON_ARRAY_T();
+      -- [LOOP ANIDADO 2] Conductores de la línea actual (cursor con parámetro).
       FOR ra IN c_asignacion(rl.id_linea) LOOP
         v_conductor := JSON_OBJECT_T();
         v_conductor.put('nombre', ra.conductor);
@@ -462,11 +534,13 @@ CREATE OR REPLACE PACKAGE BODY PKG_RECORRIDOS AS
         v_conductores.append(v_conductor);
       END LOOP;
 
+      -- [FUNCIÓN] Reutiliza FN_CALCULAR_TARIFA dentro del package.
       v_tarifas := JSON_OBJECT_T();
       v_tarifas.put('normal', FN_CALCULAR_TARIFA(rl.id_linea, 'NORMAL'));
       v_tarifas.put('estudiante', FN_CALCULAR_TARIFA(rl.id_linea, 'ESTUDIANTE'));
       v_tarifas.put('adulto_mayor', FN_CALCULAR_TARIFA(rl.id_linea, 'ADULTO_MAYOR'));
 
+      -- [VARRAY] Se recorre el arreglo por índice para pasarlo a JSON.
       v_arr_paradas := JSON_ARRAY_T();
       FOR i IN 1 .. v_paradas.COUNT LOOP
         v_arr_paradas.append(v_paradas(i));

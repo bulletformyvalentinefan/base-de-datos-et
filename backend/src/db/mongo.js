@@ -1,3 +1,9 @@
+// ============================================================
+// MONGODB · CONEXIÓN E ÍNDICES
+// Conceptos: pool de conexiones, base tu_recorrido e índices únicos.
+// El índice de nombre usa collation "es" para comparar sin distinguir
+// mayúsculas/acentos (evita recorridos duplicados por nombre).
+// ============================================================
 import { MongoClient } from "mongodb";
 import { config } from "../config.js";
 
@@ -8,6 +14,7 @@ const client = new MongoClient(config.mongoUri, {
 
 let db = null;
 
+// [ÍNDICES] Se reafirman al conectar para garantizar unicidad aunque la base ya exista.
 async function asegurarIndices() {
   const recorridos = db.collection("recorridos");
   await recorridos.createIndex(
