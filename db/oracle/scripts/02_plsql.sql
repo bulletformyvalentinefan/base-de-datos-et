@@ -23,6 +23,9 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE
 --                               loops anidados + VARRAY + JSON_OBJECT_T/ARRAY_T
 -- ============================================================
 
+
+
+
 -- ============================================================
 -- PACKAGE 1 · PKG_CUENTAS
 -- Especificación: declara procedimientos, funciones y la excepción propia.
@@ -41,6 +44,8 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
   );
 
   PROCEDURE PR_LOGIN(
+
+
     p_rut         IN  VARCHAR2,
     p_clave       IN  VARCHAR2,
     p_exito       OUT NUMBER,
@@ -337,7 +342,7 @@ BEGIN
 END;
 /
 
--- ============================================================
+  -- ============================================================
 -- PACKAGE 2 · PKG_RECORRIDOS
 -- Especificación: tipos compuestos, funciones y procedimientos de consulta.
 -- ============================================================
