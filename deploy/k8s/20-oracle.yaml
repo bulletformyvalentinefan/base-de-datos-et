@@ -52,11 +52,6 @@ spec:
                 secretKeyRef:
                   name: tu-recorrido-secrets
                   key: ORACLE_PASSWORD_APP
-            - name: ORACLE_DATABASE
-              valueFrom:
-                configMapKeyRef:
-                  name: tu-recorrido-config
-                  key: ORACLE_DATABASE
           resources:
             requests:
               cpu: 500m

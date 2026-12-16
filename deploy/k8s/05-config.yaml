@@ -5,7 +5,6 @@ metadata:
   namespace: tu-recorrido
 data:
   ORACLE_USER: tu_recorrido
-  ORACLE_DATABASE: FREEPDB1
   MONGO_ROOT_USER: root
   MONGO_APP_USER: tu_recorrido_app
   MONGO_DB: tu_recorrido
