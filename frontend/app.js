@@ -36,10 +36,9 @@
     panelOpen: window.innerWidth > 860,
     usuario: null,
     authModo: "login",
-    authUsuario: "",
+    authRut: "",
     authClave: "",
     authNombre: "",
-    authCorreo: "",
     authMensaje: "",
     catalogoConductores: [],
     catalogoError: "",
@@ -547,7 +546,7 @@
           <div class="panel-view">
             <p class="eyebrow">Cuenta</p>
             <h2 class="route-title stop-title" tabindex="-1">Hola, ${esc(nombre)}</h2>
-            <p class="hint" style="margin-top:8px">Sesión iniciada como <strong>${esc(state.usuario.usuario)}</strong>. Tu cuenta se valida en Oracle SQL; los recorridos, reportes y comentarios se guardan en MongoDB.</p>
+            <p class="hint" style="margin-top:8px">Sesión iniciada con RUT <strong>${esc(state.usuario.rut || state.usuario.usuario)}</strong>. Tu cuenta se valida en Oracle SQL; los recorridos, reportes y comentarios se guardan en MongoDB.</p>
           </div>
         </div>
         <div class="panel-foot">
@@ -565,8 +564,12 @@
     const form = modo === "login"
       ? `<form id="login-form" novalidate>
           <div class="field">
-            <label for="log-usuario">Usuario</label>
-            <input id="log-usuario" name="usuario" type="text" maxlength="40" autocomplete="username" placeholder="pasajero" value="${esc(state.authUsuario)}">
+            <label for="log-nombre">Nombre</label>
+            <input id="log-nombre" name="nombre" type="text" maxlength="80" autocomplete="name" placeholder="Pasajero Demo" value="${esc(state.authNombre)}">
+          </div>
+          <div class="field">
+            <label for="log-rut">RUT</label>
+            <input id="log-rut" name="rut" type="text" maxlength="20" autocomplete="username" placeholder="11.111.111-1" value="${esc(state.authRut)}">
           </div>
           <div class="field">
             <label for="log-clave">Contraseña</label>
@@ -579,12 +582,8 @@
             <input id="reg-nombre" name="nombre" type="text" maxlength="80" autocomplete="name" placeholder="Tu nombre" value="${esc(state.authNombre)}">
           </div>
           <div class="field">
-            <label for="reg-usuario">Usuario</label>
-            <input id="reg-usuario" name="usuario" type="text" maxlength="40" autocomplete="username" placeholder="Ej: pasajero_02" value="${esc(state.authUsuario)}">
-          </div>
-          <div class="field">
-            <label for="reg-correo">Correo</label>
-            <input id="reg-correo" name="correo" type="email" maxlength="120" autocomplete="email" placeholder="nombre@correo.cl" value="${esc(state.authCorreo)}">
+            <label for="reg-rut">RUT</label>
+            <input id="reg-rut" name="rut" type="text" maxlength="20" autocomplete="username" placeholder="11.111.111-1" value="${esc(state.authRut)}">
           </div>
           <div class="field">
             <label for="reg-clave">Contraseña</label>
@@ -602,7 +601,7 @@
           <h2 class="route-title stop-title" tabindex="-1">${modo === "login" ? "Ingresa a Tu Recorrido" : "Crea tu cuenta"}</h2>
           <p class="hint" style="margin-top:8px">${modo === "login"
             ? "Si fallas 3 veces la contraseña, Oracle bloquea la cuenta automáticamente mediante un trigger."
-            : "Tu cuenta se guarda en Oracle SQL. Después podrás ingresar con tu usuario y contraseña."}</p>
+            : "Tu cuenta se guarda en Oracle SQL. Después podrás ingresar con tu nombre, RUT y contraseña."}</p>
           ${tabs}
           ${mensaje}
           ${form}
@@ -618,21 +617,23 @@
 
   async function submitLogin(form) {
     const fd = new FormData(form);
-    const usuario = String(fd.get("usuario") || "").trim();
+    const nombre = String(fd.get("nombre") || "").trim();
+    const rut = String(fd.get("rut") || "").trim();
     const clave = String(fd.get("clave") || "");
-    if (!usuario || !clave) {
-      state.formError = "Ingresa usuario y contraseña.";
+    if (!nombre || !rut || !clave) {
+      state.formError = "Ingresa tu nombre, RUT y contraseña.";
       renderPanel({ focus: true });
       return;
     }
-    state.authUsuario = usuario;
+    state.authNombre = nombre;
+    state.authRut = rut;
     state.authClave = clave;
     state.formError = "";
     state.authMensaje = "";
 
     let data;
     try {
-      data = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ usuario, clave }) });
+      data = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ nombre, rut, clave }) });
     } catch (err) {
       state.formError = err.message;
       renderPanel({ focus: true });
@@ -645,7 +646,12 @@
       return;
     }
 
-    state.usuario = { usuario: data.usuario || usuario, nombre: data.nombre || usuario, admin: data.admin === true };
+    state.usuario = {
+      usuario: data.usuario || rut,
+      rut: data.rut || rut,
+      nombre: data.nombre || nombre,
+      admin: data.admin === true
+    };
     state.authClave = "";
     state.authMensaje = "";
     state.formError = "";
@@ -658,13 +664,11 @@
     const fd = new FormData(form);
     const payload = {
       nombre: String(fd.get("nombre") || "").trim(),
-      usuario: String(fd.get("usuario") || "").trim(),
-      correo: String(fd.get("correo") || "").trim(),
+      rut: String(fd.get("rut") || "").trim(),
       clave: String(fd.get("clave") || "")
     };
     state.authNombre = payload.nombre;
-    state.authUsuario = payload.usuario;
-    state.authCorreo = payload.correo;
+    state.authRut = payload.rut;
     state.authClave = payload.clave;
     state.formError = "";
     state.authMensaje = "";
@@ -685,10 +689,8 @@
 
     state.authModo = "login";
     state.authMensaje = data.mensaje || "Cuenta creada. Ya puedes ingresar.";
-    state.authUsuario = payload.usuario;
+    state.authRut = payload.rut;
     state.authClave = "";
-    state.authNombre = "";
-    state.authCorreo = "";
     state.formError = "";
     renderPanel({ focus: true });
   }
@@ -1423,7 +1425,8 @@
     }
     state.usuario = null;
     state.admin = null;
-    state.authUsuario = "";
+    state.authRut = "";
+    state.authNombre = "";
     state.authClave = "";
     state.authMensaje = "";
     state.formError = "";
@@ -1896,7 +1899,7 @@
       state.stopIndex = null;
       state.pendingStop = null;
       state.formError = "";
-      state.comentarioAlias = state.usuario ? state.usuario.usuario : "";
+      state.comentarioAlias = state.usuario ? state.usuario.nombre || state.usuario.usuario : "";
       state.comentarioTexto = "";
       state.comentarioSobre = "recorrido";
       quitarGhost();
@@ -1974,14 +1977,12 @@
       state.comentarioAlias = t.value;
     } else if (t.id === "com-mensaje") {
       state.comentarioTexto = t.value;
-    } else if (t.id === "log-usuario" || t.id === "reg-usuario") {
-      state.authUsuario = t.value;
+    } else if (t.id === "log-rut" || t.id === "reg-rut") {
+      state.authRut = t.value;
     } else if (t.id === "log-clave" || t.id === "reg-clave") {
       state.authClave = t.value;
-    } else if (t.id === "reg-nombre") {
+    } else if (t.id === "log-nombre" || t.id === "reg-nombre") {
       state.authNombre = t.value;
-    } else if (t.id === "reg-correo") {
-      state.authCorreo = t.value;
     } else if (t.id === "nr-conductor" && state.nuevo) {
       state.nuevo.conductorId = t.value;
     }

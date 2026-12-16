@@ -54,7 +54,10 @@ bun test        # pruebas unitarias de validaciones y utilidades
 
 Abrir `http://localhost:8000`.
 
-Cuentas de prueba en Oracle: `pasajero` / `pasajero123` y `admin` / `admin123`.
+Cuentas de prueba en Oracle (se ingresa con **Nombre**, **RUT** y **Contraseña**):
+
+- `Pasajero Demo` · `11.111.111-1` · `pasajero123`
+- `Administrador` · `22.222.222-2` · `admin123`
 
 ## Qué hace
 
@@ -62,7 +65,7 @@ Cuentas de prueba en Oracle: `pasajero` / `pasajero123` y `admin` / `admin123`.
 - **Móvil primero**: barra de líneas desplazable, acordeón inferior arrastrable 1:1 y panel lateral en escritorio.
 - **Ficha del recorrido**: tramo, conductor y patente, tarifas y descuentos, paradas numeradas, ocupación por franja (07–09, 12–14, 17–19), comentarios filtrables por **Todos / Recorrido / Conductor** y **Ver documento** con la operación MongoDB ejecutada por el backend.
 - **CRUD real contra MongoDB**: crear recorrido, agregar parada, reportar micro lleno, publicar comentario, eliminar y deshacer. Cada mutación es atómica sobre un solo documento.
-- **Cuenta en Oracle**: registro e inicio de sesión vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
+- **Cuenta en Oracle**: registro e inicio de sesión con **Nombre, RUT y contraseña** vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
 - **Conductores y tarifas desde Oracle**: el formulario de nuevo recorrido usa `PKG_RECORRIDOS.PR_LISTAR_CONDUCTORES` y las tarifas se calculan con `FN_CALCULAR_TARIFA` según la línea del conductor elegido.
 - **Resumen de líneas** (botón **Líneas**): conductores y turnos, paradas y tarifas de cada línea con `PR_RESUMEN_LINEAS`, y total de paradas con `FN_TOTAL_PARADAS`.
 - **Cuentas y auditoría** (solo rol `ADMINISTRADOR`, desde la cuenta): estado de cada cuenta con `FN_ESTADO_CUENTA`, desbloqueo con `PR_DESBLOQUEAR_CUENTA`, registros de los triggers y limpieza con `PR_LIMPIAR_AUDITORIA`.
@@ -85,6 +88,7 @@ Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la 
 | POST | `/api/auth/logout` | Cierra la sesión |
 | POST | `/api/auth/registro` | Crea usuario y cuenta en Oracle (`PR_REGISTRAR_USUARIO`) |
 | GET | `/api/auth/estado/:usuario` | Estado de la cuenta (`FN_ESTADO_CUENTA`) |
+| — | Login: `{ nombre, rut, clave }` · Registro: `{ nombre, rut, clave }` | La cuenta se identifica internamente por el RUT normalizado (`12345678-K`) |
 | GET | `/api/admin/cuentas` | Cuentas con su estado (`FN_ESTADO_CUENTA` dentro de un `SELECT`) · solo administrador |
 | POST | `/api/admin/cuentas/:usuario/desbloquear` | Desbloquea una cuenta (`PR_DESBLOQUEAR_CUENTA`) · solo administrador |
 | GET | `/api/admin/auditoria` | Últimos 50 registros de `AUDITORIA` · solo administrador |
@@ -93,6 +97,48 @@ Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la 
 | GET | `/api/catalogo/lineas` | Resumen de líneas, tarifas y paradas (`PR_RESUMEN_LINEAS`, cursores anidados + VARRAY + JSON_OBJECT_T) |
 | GET | `/api/catalogo/tarifa/:linea/:tipo` | Tarifa calculada con descuentos (`FN_CALCULAR_TARIFA`) |
 | GET | `/api/catalogo/estadisticas` | Total de paradas registradas (`FN_TOTAL_PARADAS`, sin parámetros) |
+
+## Despliegue en k3s (Oracle Cloud)
+
+La aplicación se publica en `https://turecorrido.plop.blog` mediante el túnel de Cloudflare y Traefik del clúster. El workflow `.github/workflows/deploy.yml` prueba el backend y publica la imagen multi-arquitectura `ghcr.io/bulletformyvalentinefan/tu-recorrido-app` en GHCR.
+
+Manifiestos en `deploy/k8s/` (namespace `tu-recorrido`):
+
+- `10-mongo.yaml`: MongoDB con PVC de 2 Gi.
+- `20-oracle.yaml`: Oracle Free 23 con PVC de 15 Gi, usando los scripts de `db/` montados como ConfigMaps.
+- `30-app.yaml`: app Bun (frontend + backend) con probes en `/api/health`.
+- `40-ingress.yaml`: Traefik para `turecorrido.plop.blog`.
+
+Crear los ConfigMaps y el Secret (no se versionan contraseñas) y aplicar:
+
+```bash
+kubectl create namespace tu-recorrido
+kubectl -n tu-recorrido create secret generic tu-recorrido-secrets \
+  --from-literal=ORACLE_PASSWORD='...' \
+  --from-literal=ORACLE_PASSWORD_APP='...' \
+  --from-literal=MONGO_ROOT_PASSWORD='...' \
+  --from-literal=MONGO_APP_PASSWORD='...'
+kubectl -n tu-recorrido create secret generic ghcr-auth \
+  --from-file=.dockerconfigjson=/tmp/ghcr.json \
+  --type=kubernetes.io/dockerconfigjson
+kubectl -n tu-recorrido create configmap oracle-init --from-file=01_init.sh=db/oracle/init/01_init.sh
+kubectl -n tu-recorrido create configmap oracle-scripts \
+  --from-file=db/oracle/scripts/01_schema.sql \
+  --from-file=db/oracle/scripts/02_plsql.sql \
+  --from-file=db/oracle/scripts/03_seed.sql \
+  --from-file=db/oracle/scripts/healthcheck.sh
+kubectl -n tu-recorrido create configmap mongo-init --from-file=db/mongo/init/01_seed.js
+kubectl apply -k deploy/k8s
+kubectl -n tu-recorrido rollout status deploy/oracle
+kubectl -n tu-recorrido rollout status deploy/mongo
+kubectl -n tu-recorrido rollout status deploy/tu-recorrido-app
+```
+
+Si cambian los scripts de base de datos, hay que actualizar esos ConfigMaps y borrar el PVC correspondiente para reinicializar. Tras un nuevo push a `main`, el workflow publica `latest`; para desplegar la nueva imagen:
+
+```bash
+kubectl -n tu-recorrido rollout restart deploy/tu-recorrido-app
+```
 
 ## Bases de datos
 

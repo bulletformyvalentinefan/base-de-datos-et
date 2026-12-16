@@ -83,15 +83,29 @@ export const restaurarBody = z.object({
   recorrido: recorridoRestaurarSchema
 });
 
+export function normalizarRut(valor) {
+  const cuerpo = String(valor || "").trim().replace(/[.\s]/g, "").replace(/-/g, "").toUpperCase();
+  if (!/^\d{7,8}[\dK]$/.test(cuerpo)) return null;
+  return `${cuerpo.slice(0, -1)}-${cuerpo.slice(-1)}`;
+}
+
+const rutSchema = z
+  .string()
+  .trim()
+  .min(1, "Ingresa tu RUT.")
+  .max(20, "RUT inválido.")
+  .transform((v) => normalizarRut(v) ?? v)
+  .refine((v) => /^\d{7,8}-[\dK]$/.test(v), "RUT inválido.");
+
 export const loginBody = z.object({
-  usuario: z.string().trim().min(1, "Ingresa tu usuario.").max(40, "Usuario inválido."),
+  nombre: z.string().trim().min(2, "Ingresa tu nombre.").max(80, "Nombre inválido."),
+  rut: rutSchema,
   clave: z.string().min(1, "Ingresa tu contraseña.").max(80, "Contraseña inválida.")
 });
 
 export const registroBody = z.object({
   nombre: z.string().trim().min(2, "Ingresa tu nombre.").max(80, "Nombre inválido."),
-  usuario: z.string().trim().min(3, "El usuario necesita al menos 3 caracteres.").max(40, "Usuario inválido."),
-  correo: z.string().trim().max(120, "Correo inválido.").regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, "Correo inválido."),
+  rut: rutSchema,
   clave: z.string().min(6, "La contraseña necesita al menos 6 caracteres.").max(80, "Contraseña inválida.")
 });
 

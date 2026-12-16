@@ -9,7 +9,7 @@ INSERT INTO ROL (nombre, descripcion) VALUES ('PASAJERO', 'Consulta recorridos, 
 INSERT INTO ROL (nombre, descripcion) VALUES ('ADMINISTRADOR', 'Gestiona cuentas y datos fijos del sistema');
 INSERT INTO ROL (nombre, descripcion) VALUES ('CONDUCTOR', 'Conductor registrado en el sistema');
 
-INSERT INTO USUARIO (nombre, correo) VALUES ('Pasajero Demo', 'pasajero@turecorrido.cl');
+INSERT INTO USUARIO (nombre, rut, correo) VALUES ('Pasajero Demo', '11111111-1', 'pasajero@turecorrido.cl');
 INSERT INTO CUENTA (id_usuario, usuario, clave_hash, estado)
 SELECT id_usuario, 'pasajero', LOWER(RAWTOHEX(STANDARD_HASH('pasajero123', 'SHA256'))), 'ACTIVA'
   FROM USUARIO
@@ -19,7 +19,7 @@ SELECT u.id_usuario, r.id_rol
   FROM USUARIO u, ROL r
  WHERE u.correo = 'pasajero@turecorrido.cl' AND r.nombre = 'PASAJERO';
 
-INSERT INTO USUARIO (nombre, correo) VALUES ('Administrador', 'admin@turecorrido.cl');
+INSERT INTO USUARIO (nombre, rut, correo) VALUES ('Administrador', '22222222-2', 'admin@turecorrido.cl');
 INSERT INTO CUENTA (id_usuario, usuario, clave_hash, estado)
 SELECT id_usuario, 'admin', LOWER(RAWTOHEX(STANDARD_HASH('admin123', 'SHA256'))), 'ACTIVA'
   FROM USUARIO

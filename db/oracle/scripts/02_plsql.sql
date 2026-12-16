@@ -9,7 +9,7 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
 
   PROCEDURE PR_REGISTRAR_USUARIO(
     p_nombre  IN  VARCHAR2,
-    p_usuario IN  VARCHAR2,
+    p_rut     IN  VARCHAR2,
     p_correo  IN  VARCHAR2,
     p_clave   IN  VARCHAR2,
     p_exito   OUT NUMBER,
@@ -17,11 +17,13 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
   );
 
   PROCEDURE PR_LOGIN(
-    p_usuario IN  VARCHAR2,
-    p_clave   IN  VARCHAR2,
-    p_exito   OUT NUMBER,
-    p_mensaje OUT VARCHAR2,
-    p_nombre  OUT VARCHAR2
+    p_nombre      IN  VARCHAR2,
+    p_rut         IN  VARCHAR2,
+    p_clave       IN  VARCHAR2,
+    p_exito       OUT NUMBER,
+    p_mensaje     OUT VARCHAR2,
+    p_nombre_out  OUT VARCHAR2,
+    p_usuario_out OUT VARCHAR2
   );
 
   PROCEDURE PR_DESBLOQUEAR_CUENTA(
@@ -48,9 +50,19 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     RETURN v_hash;
   END FN_HASH;
 
+  -- Normaliza el RUT a la forma sin puntos: 12345678-9 / 12345678-K.
+  FUNCTION FN_NORMALIZAR_RUT(p_rut IN VARCHAR2) RETURN VARCHAR2 IS
+    v_sin VARCHAR2(30) := UPPER(REPLACE(REPLACE(REPLACE(TRIM(p_rut), '.', ''), ' ', ''), '-', ''));
+  BEGIN
+    IF LENGTH(v_sin) < 2 THEN
+      RETURN v_sin;
+    END IF;
+    RETURN SUBSTR(v_sin, 1, LENGTH(v_sin) - 1) || '-' || SUBSTR(v_sin, -1);
+  END FN_NORMALIZAR_RUT;
+
   PROCEDURE PR_REGISTRAR_USUARIO(
     p_nombre  IN  VARCHAR2,
-    p_usuario IN  VARCHAR2,
+    p_rut     IN  VARCHAR2,
     p_correo  IN  VARCHAR2,
     p_clave   IN  VARCHAR2,
     p_exito   OUT NUMBER,
@@ -59,27 +71,28 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     v_id_usuario USUARIO.id_usuario%TYPE;
     v_id_rol     ROL.id_rol%TYPE;
     v_nombre     VARCHAR2(80)  := TRIM(p_nombre);
-    v_usuario    VARCHAR2(40)  := LOWER(TRIM(p_usuario));
+    v_rut        VARCHAR2(20)  := FN_NORMALIZAR_RUT(p_rut);
     v_correo     VARCHAR2(120) := LOWER(TRIM(p_correo));
     v_hash       VARCHAR2(64);
   BEGIN
     p_exito := 0;
     p_mensaje := '';
 
-    IF LENGTH(v_nombre) < 2 OR LENGTH(v_usuario) < 3 OR LENGTH(p_clave) < 6
+    IF LENGTH(v_nombre) < 2 OR LENGTH(p_clave) < 6
+       OR NOT REGEXP_LIKE(v_rut, '^[0-9]{7,8}-[0-9K]$')
        OR INSTR(v_correo, '@') = 0 OR INSTR(v_correo, '.') = 0 THEN
-      p_mensaje := 'Revisa los datos: nombre, usuario (3+), clave (6+) y correo válido.';
+      p_mensaje := 'Revisa los datos: nombre, RUT válido, clave (6+) y correo válido.';
       RETURN;
     END IF;
 
     SAVEPOINT sp_registro;
-    INSERT INTO USUARIO (nombre, correo)
-    VALUES (v_nombre, v_correo)
+    INSERT INTO USUARIO (nombre, rut, correo)
+    VALUES (v_nombre, v_rut, v_correo)
     RETURNING id_usuario INTO v_id_usuario;
 
     v_hash := FN_HASH(p_clave);
     INSERT INTO CUENTA (id_usuario, usuario, clave_hash, estado)
-    VALUES (v_id_usuario, v_usuario, v_hash, 'ACTIVA');
+    VALUES (v_id_usuario, v_rut, v_hash, 'ACTIVA');
 
     SELECT id_rol INTO v_id_rol FROM ROL WHERE nombre = 'PASAJERO';
 
@@ -87,12 +100,12 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     VALUES (v_id_usuario, v_id_rol);
 
     p_exito := 1;
-    p_mensaje := 'Cuenta creada. Ya puedes ingresar como ' || v_usuario || '.';
+    p_mensaje := 'Cuenta creada. Ya puedes ingresar con tu nombre, RUT y contraseña.';
   EXCEPTION
     WHEN DUP_VAL_ON_INDEX THEN
       ROLLBACK TO sp_registro;
       p_exito := 0;
-      p_mensaje := 'El usuario o el correo ya están registrados.';
+      p_mensaje := 'El RUT o el correo ya están registrados.';
     WHEN NO_DATA_FOUND THEN
       ROLLBACK TO sp_registro;
       p_exito := 0;
@@ -103,31 +116,35 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
   END PR_REGISTRAR_USUARIO;
 
   PROCEDURE PR_LOGIN(
-    p_usuario IN  VARCHAR2,
-    p_clave   IN  VARCHAR2,
-    p_exito   OUT NUMBER,
-    p_mensaje OUT VARCHAR2,
-    p_nombre  OUT VARCHAR2
+    p_nombre      IN  VARCHAR2,
+    p_rut         IN  VARCHAR2,
+    p_clave       IN  VARCHAR2,
+    p_exito       OUT NUMBER,
+    p_mensaje     OUT VARCHAR2,
+    p_nombre_out  OUT VARCHAR2,
+    p_usuario_out OUT VARCHAR2
   ) IS
-    CURSOR c_cuenta(p_usuario VARCHAR2) IS
+    CURSOR c_cuenta(p_rut VARCHAR2) IS
       SELECT c.id_cuenta, c.usuario, c.clave_hash, c.estado, c.intentos_fallidos, u.nombre
         FROM CUENTA c
         JOIN USUARIO u ON u.id_usuario = c.id_usuario
-       WHERE c.usuario = LOWER(TRIM(p_usuario));
+       WHERE u.rut = p_rut;
 
     v_cuenta   c_cuenta%ROWTYPE;
     v_estado   CUENTA.estado%TYPE;
     v_intentos CUENTA.intentos_fallidos%TYPE;
     v_hash     VARCHAR2(64);
+    v_rut      VARCHAR2(20) := FN_NORMALIZAR_RUT(p_rut);
   BEGIN
     p_exito := 0;
-    p_nombre := NULL;
+    p_nombre_out := NULL;
+    p_usuario_out := NULL;
 
-    OPEN c_cuenta(p_usuario);
+    OPEN c_cuenta(v_rut);
     FETCH c_cuenta INTO v_cuenta;
     IF c_cuenta%NOTFOUND THEN
       CLOSE c_cuenta;
-      p_mensaje := 'Usuario o contraseña incorrectos.';
+      p_mensaje := 'Nombre, RUT o contraseña incorrectos.';
       RETURN;
     END IF;
     CLOSE c_cuenta;
@@ -137,7 +154,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     END IF;
 
     v_hash := FN_HASH(p_clave);
-    IF v_cuenta.clave_hash = v_hash THEN
+    IF UPPER(TRIM(v_cuenta.nombre)) = UPPER(TRIM(p_nombre))
+       AND v_cuenta.clave_hash = v_hash THEN
       INSERT INTO INTENTO_LOGIN (id_cuenta, exito) VALUES (v_cuenta.id_cuenta, 1);
       UPDATE CUENTA
          SET intentos_fallidos = 0,
@@ -145,7 +163,8 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
        WHERE id_cuenta = v_cuenta.id_cuenta;
 
       p_exito := 1;
-      p_nombre := v_cuenta.nombre;
+      p_nombre_out := v_cuenta.nombre;
+      p_usuario_out := v_cuenta.usuario;
       p_mensaje := 'Bienvenido/a, ' || v_cuenta.nombre || '.';
     ELSE
       INSERT INTO INTENTO_LOGIN (id_cuenta, exito) VALUES (v_cuenta.id_cuenta, 0);

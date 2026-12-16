@@ -1,0 +1,140 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tu-recorrido-app
+  namespace: tu-recorrido
+  labels:
+    app: tu-recorrido-app
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: tu-recorrido-app
+  template:
+    metadata:
+      labels:
+        app: tu-recorrido-app
+    spec:
+      imagePullSecrets:
+        - name: ghcr-auth
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: esperar-oracle
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - until nc -z oracle 1521; do echo esperando oracle; sleep 3; done
+        - name: esperar-mongo
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - until nc -z mongo 27017; do echo esperando mongo; sleep 3; done
+      containers:
+        - name: app
+          image: ghcr.io/bulletformyvalentinefan/tu-recorrido-app:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: PORT
+              value: "8000"
+            - name: FRONTEND_DIR
+              value: /app/public
+            - name: MONGO_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: tu-recorrido-config
+                  key: MONGO_DB
+            - name: MONGO_APP_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: tu-recorrido-config
+                  key: MONGO_APP_USER
+            - name: MONGO_APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tu-recorrido-secrets
+                  key: MONGO_APP_PASSWORD
+            - name: MONGO_URI
+              value: "mongodb://$(MONGO_APP_USER):$(MONGO_APP_PASSWORD)@mongo:27017/tu_recorrido?authSource=tu_recorrido"
+            - name: ORACLE_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: tu-recorrido-config
+                  key: ORACLE_USER
+            - name: ORACLE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tu-recorrido-secrets
+                  key: ORACLE_PASSWORD_APP
+            - name: ORACLE_DSN
+              value: oracle:1521/FREEPDB1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 5
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - sleep 2
+      terminationGracePeriodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tu-recorrido-app
+  namespace: tu-recorrido
+  labels:
+    app: tu-recorrido-app
+spec:
+  type: ClusterIP
+  selector:
+    app: tu-recorrido-app
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
