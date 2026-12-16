@@ -31,7 +31,7 @@ spec:
     spec:
       containers:
         - name: oracle
-          image: gvenzl/oracle-free:23-slim-faststart
+          image: gvenzl/oracle-free:23-slim
           imagePullPolicy: IfNotPresent
           ports:
             - name: oracle
