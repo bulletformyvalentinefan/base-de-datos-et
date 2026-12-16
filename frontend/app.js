@@ -1947,7 +1947,7 @@
 
   panelEl.addEventListener("change", (e) => {
     if (e.target && e.target.id === "route-select") {
-      if (state.usuario) selectRoute(e.target.value);
+      selectRoute(e.target.value);
     } else if (e.target && e.target.id === "com-sobre") {
       state.comentarioSobre = e.target.value === "conductor" ? "conductor" : "recorrido";
     } else if (e.target && e.target.id === "nr-conductor" && state.nuevo) {
