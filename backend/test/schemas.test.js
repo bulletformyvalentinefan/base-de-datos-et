@@ -62,7 +62,7 @@ describe("validación de recorridos", () => {
 
 describe("validación de cuentas", () => {
   test("normaliza el RUT en login y registro", () => {
-    const login = loginBody.safeParse({ nombre: "Pasajero Demo", rut: "11.111.111-1", clave: "pasajero123" });
+    const login = loginBody.safeParse({ rut: "11.111.111-1", clave: "pasajero123" });
     expect(login.success).toBe(true);
     expect(login.data.rut).toBe("11111111-1");
 
@@ -72,7 +72,7 @@ describe("validación de cuentas", () => {
   });
 
   test("rechaza RUT inválidos y claves cortas", () => {
-    expect(loginBody.safeParse({ nombre: "Pasajero", rut: "123", clave: "x" }).success).toBe(false);
+    expect(loginBody.safeParse({ rut: "123", clave: "x" }).success).toBe(false);
     expect(registroBody.safeParse({ nombre: "Pasajero", rut: "11111111-1", clave: "123" }).success).toBe(false);
   });
 });

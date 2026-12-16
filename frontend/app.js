@@ -565,10 +565,6 @@
     const form = modo === "login"
       ? `<form id="login-form" novalidate>
           <div class="field">
-            <label for="log-nombre">Nombre</label>
-            <input id="log-nombre" name="nombre" type="text" maxlength="80" autocomplete="name" placeholder="Pasajero Demo" value="${esc(state.authNombre)}">
-          </div>
-          <div class="field">
             <label for="log-rut">RUT</label>
             <input id="log-rut" name="rut" type="text" maxlength="20" autocomplete="username" placeholder="11.111.111-1" value="${esc(state.authRut)}">
           </div>
@@ -602,7 +598,7 @@
           <h2 class="route-title stop-title" tabindex="-1">${modo === "login" ? "Ingresa a Tu Recorrido" : "Crea tu cuenta"}</h2>
           <p class="hint" style="margin-top:8px">${modo === "login"
             ? "Si fallas 3 veces la contraseña, Oracle bloquea la cuenta automáticamente mediante un trigger."
-            : "Tu cuenta se guarda en Oracle SQL. Después podrás ingresar con tu nombre, RUT y contraseña."}</p>
+            : "Tu cuenta se guarda en Oracle SQL. Después podrás ingresar con tu RUT y contraseña."}</p>
           ${tabs}
           ${mensaje}
           ${form}
@@ -618,15 +614,13 @@
 
   async function submitLogin(form) {
     const fd = new FormData(form);
-    const nombre = String(fd.get("nombre") || "").trim();
     const rut = String(fd.get("rut") || "").trim();
     const clave = String(fd.get("clave") || "");
-    if (!nombre || !rut || !clave) {
-      state.formError = "Ingresa tu nombre, RUT y contraseña.";
+    if (!rut || !clave) {
+      state.formError = "Ingresa tu RUT y contraseña.";
       renderPanel({ focus: true });
       return;
     }
-    state.authNombre = nombre;
     state.authRut = rut;
     state.authClave = clave;
     state.formError = "";
@@ -634,7 +628,7 @@
 
     let data;
     try {
-      data = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ nombre, rut, clave }) });
+      data = await api("/api/auth/login", { method: "POST", body: JSON.stringify({ rut, clave }) });
     } catch (err) {
       state.formError = err.message;
       renderPanel({ focus: true });
@@ -650,7 +644,7 @@
     state.usuario = {
       usuario: data.usuario || rut,
       rut: data.rut || rut,
-      nombre: data.nombre || nombre,
+      nombre: data.nombre || data.usuario || rut,
       admin: data.admin === true
     };
     state.authClave = "";
@@ -1982,7 +1976,7 @@
       state.authRut = t.value;
     } else if (t.id === "log-clave" || t.id === "reg-clave") {
       state.authClave = t.value;
-    } else if (t.id === "log-nombre" || t.id === "reg-nombre") {
+    } else if (t.id === "reg-nombre") {
       state.authNombre = t.value;
     } else if (t.id === "nr-conductor" && state.nuevo) {
       state.nuevo.conductorId = t.value;

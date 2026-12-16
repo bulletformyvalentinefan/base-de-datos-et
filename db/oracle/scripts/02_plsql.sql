@@ -17,7 +17,6 @@ CREATE OR REPLACE PACKAGE PKG_CUENTAS AS
   );
 
   PROCEDURE PR_LOGIN(
-    p_nombre      IN  VARCHAR2,
     p_rut         IN  VARCHAR2,
     p_clave       IN  VARCHAR2,
     p_exito       OUT NUMBER,
@@ -116,7 +115,6 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
   END PR_REGISTRAR_USUARIO;
 
   PROCEDURE PR_LOGIN(
-    p_nombre      IN  VARCHAR2,
     p_rut         IN  VARCHAR2,
     p_clave       IN  VARCHAR2,
     p_exito       OUT NUMBER,
@@ -144,7 +142,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     FETCH c_cuenta INTO v_cuenta;
     IF c_cuenta%NOTFOUND THEN
       CLOSE c_cuenta;
-      p_mensaje := 'Nombre, RUT o contraseña incorrectos.';
+      p_mensaje := 'RUT o contraseña incorrectos.';
       RETURN;
     END IF;
     CLOSE c_cuenta;
@@ -154,8 +152,7 @@ CREATE OR REPLACE PACKAGE BODY PKG_CUENTAS AS
     END IF;
 
     v_hash := FN_HASH(p_clave);
-    IF UPPER(TRIM(v_cuenta.nombre)) = UPPER(TRIM(p_nombre))
-       AND v_cuenta.clave_hash = v_hash THEN
+    IF v_cuenta.clave_hash = v_hash THEN
       INSERT INTO INTENTO_LOGIN (id_cuenta, exito) VALUES (v_cuenta.id_cuenta, 1);
       UPDATE CUENTA
          SET intentos_fallidos = 0,

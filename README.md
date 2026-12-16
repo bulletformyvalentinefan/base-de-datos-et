@@ -54,10 +54,10 @@ bun test        # pruebas unitarias de validaciones y utilidades
 
 Abrir `http://localhost:8000`.
 
-Cuentas de prueba en Oracle (se ingresa con **Nombre**, **RUT** y **Contraseña**):
+Cuentas de prueba en Oracle (se ingresa con **RUT** y **Contraseña**):
 
-- `Pasajero Demo` · `11.111.111-1` · `pasajero123`
-- `Administrador` · `22.222.222-2` · `admin123`
+- `11.111.111-1` · `pasajero123` (Pasajero Demo)
+- `22.222.222-2` · `admin123` (Administrador)
 
 ## Qué hace
 
@@ -65,7 +65,7 @@ Cuentas de prueba en Oracle (se ingresa con **Nombre**, **RUT** y **Contraseña*
 - **Móvil primero**: barra de líneas desplazable, acordeón inferior arrastrable 1:1 y panel lateral en escritorio.
 - **Ficha del recorrido**: tramo, conductor y patente, tarifas y descuentos, paradas numeradas, ocupación por franja (07–09, 12–14, 17–19), comentarios filtrables por **Todos / Recorrido / Conductor** y **Ver documento** con la operación MongoDB ejecutada por el backend.
 - **CRUD real contra MongoDB**: crear recorrido, agregar parada, reportar micro lleno, publicar comentario, eliminar y deshacer. Cada mutación es atómica sobre un solo documento.
-- **Cuenta en Oracle**: registro e inicio de sesión con **Nombre, RUT y contraseña** vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
+- **Cuenta en Oracle**: registro e inicio de sesión con **RUT y contraseña** vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
 - **Conductores y tarifas desde Oracle**: el formulario de nuevo recorrido usa `PKG_RECORRIDOS.PR_LISTAR_CONDUCTORES` y las tarifas se calculan con `FN_CALCULAR_TARIFA` según la línea del conductor elegido.
 - **Resumen de líneas** (botón **Líneas**): conductores y turnos, paradas y tarifas de cada línea con `PR_RESUMEN_LINEAS`, y total de paradas con `FN_TOTAL_PARADAS`.
 - **Cuentas y auditoría** (solo rol `ADMINISTRADOR`, desde la cuenta): estado de cada cuenta con `FN_ESTADO_CUENTA`, desbloqueo con `PR_DESBLOQUEAR_CUENTA`, registros de los triggers y limpieza con `PR_LIMPIAR_AUDITORIA`.
@@ -88,7 +88,7 @@ Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la 
 | POST | `/api/auth/logout` | Cierra la sesión |
 | POST | `/api/auth/registro` | Crea usuario y cuenta en Oracle (`PR_REGISTRAR_USUARIO`) |
 | GET | `/api/auth/estado/:usuario` | Estado de la cuenta (`FN_ESTADO_CUENTA`) |
-| — | Login: `{ nombre, rut, clave }` · Registro: `{ nombre, rut, clave }` | La cuenta se identifica internamente por el RUT normalizado (`12345678-K`) |
+| — | Login: `{ rut, clave }` · Registro: `{ nombre, rut, clave }` | La cuenta se identifica internamente por el RUT normalizado (`12345678-K`) |
 | GET | `/api/admin/cuentas` | Cuentas con su estado (`FN_ESTADO_CUENTA` dentro de un `SELECT`) · solo administrador |
 | POST | `/api/admin/cuentas/:usuario/desbloquear` | Desbloquea una cuenta (`PR_DESBLOQUEAR_CUENTA`) · solo administrador |
 | GET | `/api/admin/auditoria` | Últimos 50 registros de `AUDITORIA` · solo administrador |

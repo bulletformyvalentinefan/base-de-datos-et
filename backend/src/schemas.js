@@ -98,7 +98,6 @@ const rutSchema = z
   .refine((v) => /^\d{7,8}-[\dK]$/.test(v), "RUT inválido.");
 
 export const loginBody = z.object({
-  nombre: z.string().trim().min(2, "Ingresa tu nombre.").max(80, "Nombre inválido."),
   rut: rutSchema,
   clave: z.string().min(1, "Ingresa tu contraseña.").max(80, "Contraseña inválida.")
 });

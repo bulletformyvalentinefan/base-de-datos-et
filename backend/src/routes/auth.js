@@ -7,12 +7,11 @@ import { loginBody, registroBody, usuarioParamsSchema } from "../schemas.js";
 export const authRouter = new Hono();
 
 authRouter.post("/login", async (c) => {
-  const { nombre, rut, clave } = await leerBody(c, loginBody);
+  const { rut, clave } = await leerBody(c, loginBody);
   const out = await conOracle(async (conn) => {
     const res = await conn.execute(
-      "BEGIN PKG_CUENTAS.PR_LOGIN(:nombre, :rut, :clave, :exito, :mensaje, :nombreOut, :usuarioOut); END;",
+      "BEGIN PKG_CUENTAS.PR_LOGIN(:rut, :clave, :exito, :mensaje, :nombreOut, :usuarioOut); END;",
       {
-        nombre: bindIn(nombre),
         rut: bindIn(rut),
         clave: bindIn(clave),
         exito: bindOutNumero(),
