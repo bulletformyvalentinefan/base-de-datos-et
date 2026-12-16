@@ -16,7 +16,7 @@ services:
       - ./db/oracle/init:/container-entrypoint-initdb.d:ro
       - ./db/oracle/scripts:/opt/oracle/scripts-init:ro
     healthcheck:
-      test: ["CMD", "/opt/oracle/scripts-init/healthcheck.sh"]
+      test: ["CMD", "bash", "/opt/oracle/scripts-init/healthcheck.sh"]
       interval: 10s
       timeout: 10s
       retries: 40

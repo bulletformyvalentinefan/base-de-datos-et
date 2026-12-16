@@ -12,8 +12,21 @@ Aplicación Full Stack para pasajeros del transporte público de Puerto Montt: m
 
 ## Levantar con Docker
 
+Funciona igual en Linux, macOS (Intel o Apple Silicon) y Windows con Docker Desktop/WSL2. Solo necesitas Docker con el plugin `docker compose`; no hace falta instalar Oracle, MongoDB ni Bun en el sistema operativo.
+
+1. Copiar `.env.example` a `.env` (las credenciales locales no se versionan):
+
 ```bash
-cp .env.example .env         # crear credenciales locales (no se versiona .env)
+# Linux / macOS / WSL
+cp .env.example .env
+
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+2. Levantar los 3 contenedores (app + MongoDB + Oracle):
+
+```bash
 docker compose up -d --build
 docker compose ps            # los 3 contenedores deben quedar healthy
 docker compose logs -f app   # logs del backend/frontend
@@ -23,13 +36,15 @@ docker compose down -v       # detener y borrar las bases (re-inicializa todo)
 
 > Si ya habías levantado una versión anterior, ejecuta `docker compose down -v` una vez: los scripts de Oracle solo corren al crear la base y los packages cambiaron.
 
-> En Windows, si clonaste el repositorio antes de que existiera `.gitattributes`, vuelve a clonarlo: los `.sh` con saltos de línea CRLF impiden que Oracle se inicialice.
+> En Windows clona el repositorio con los saltos de línea LF (`.gitattributes` ya los fuerza). Si lo clonaste antes de que existiera `.gitattributes`, vuelve a clonarlo o convierte los `.sh`/`.sql` a LF: con CRLF Oracle no inicializa.
+
+> Las imágenes de Oracle Free y MongoDB son multi-arquitectura (`amd64` y `arm64`), por lo que también funcionan en Mac con Apple Silicon.
 
 Abrir `http://localhost:8000`. La primera vez Oracle tarda ~1–2 minutos en inicializar el esquema; el contenedor `app` espera a que Oracle y MongoDB estén sanos. Oracle queda publicado en el puerto `1522` del equipo (`ORACLE_PORT`) para no chocar con una instalación local que use el `1521`. Las credenciales locales están en `.env` (cambiar antes de exponer el proyecto); las tablas se inicializan con `db/oracle/init/01_init.sh` + `db/oracle/scripts/*.sql` y MongoDB con `db/mongo/init/01_seed.js`.
 
 ## Ejecución local (sin Docker)
 
-Requisitos: Bun, una instancia de MongoDB y una de Oracle accesibles.
+Requisitos: Bun, una instancia de MongoDB y una de Oracle accesibles. Esta vía es opcional; para cambiar de equipo o presentar se recomienda usar Docker.
 
 1. Inicializar Oracle (como el usuario de la app, por ejemplo `tu_recorrido`) ejecutando en orden con SQL*Plus:
    - `db/oracle/scripts/01_schema.sql`
@@ -62,8 +77,9 @@ Cuentas de prueba en Oracle (se ingresa con **RUT** y **Contraseña**):
 ## Qué hace
 
 - **Mapa Leaflet + OpenStreetMap** con líneas estilo metro (104 Carretera, 5 Costanera, 13 Alerce) y recorridos nuevos creados desde el mapa.
-- **Móvil primero**: barra de líneas desplazable, acordeón inferior arrastrable 1:1 y panel lateral en escritorio.
-- **Ficha del recorrido**: tramo, conductor y patente, tarifas y descuentos, paradas numeradas, ocupación por franja (07–09, 12–14, 17–19), comentarios filtrables por **Todos / Recorrido / Conductor** y **Ver documento** con la operación MongoDB ejecutada por el backend.
+- **Móvil primero**: acordeón inferior arrastrable 1:1, selector de recorrido en el panel y panel lateral en escritorio.
+- **Ficha del recorrido**: tramo, conductor y patente, tarifas y descuentos, paradas numeradas, ocupación por franja (07–09, 12–14, 17–19) y comentarios filtrables por **Todos / Recorrido / Conductor**.
+- **Acceso por roles**: sin cuenta se ven recorridos y tarifas; con cuenta de pasajero se comenta y reporta ocupación; el administrador además crea/elimina recorridos, agrega paradas y gestiona cuentas y auditoría.
 - **CRUD real contra MongoDB**: crear recorrido, agregar parada, reportar micro lleno, publicar comentario, eliminar y deshacer. Cada mutación es atómica sobre un solo documento.
 - **Cuenta en Oracle**: registro e inicio de sesión con **RUT y contraseña** vía `PKG_CUENTAS`; al tercer intento fallido el trigger `TRG_BLOQUEA_CUENTA` bloquea la cuenta y `TRG_AUDITORIA_CUENTA` registra el cambio.
 - **Conductores y tarifas desde Oracle**: el formulario de nuevo recorrido usa `PKG_RECORRIDOS.PR_LISTAR_CONDUCTORES` y las tarifas se calculan con `FN_CALCULAR_TARIFA` según la línea del conductor elegido.
@@ -72,7 +88,7 @@ Cuentas de prueba en Oracle (se ingresa con **RUT** y **Contraseña**):
 
 ## API
 
-Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la operación MongoDB ejecutada (se muestra en “Ver documento”).
+Las respuestas de mutaciones de recorridos incluyen `operacion`, el texto de la operación MongoDB ejecutada.
 
 | Método | Ruta | Descripción |
 | --- | --- | --- |

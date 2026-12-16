@@ -1,3 +1,11 @@
 # Se ejecutan dentro de contenedores Linux: con CRLF (Git en Windows) Oracle no inicializa.
 *.sh  text eol=lf
 *.sql text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
+Dockerfile text eol=lf
+.env.example text eol=lf
+backend/.env.example text eol=lf
