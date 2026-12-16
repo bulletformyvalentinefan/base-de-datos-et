@@ -18,7 +18,7 @@
     geometria: new Map(),
     selectedId: null,
     stopIndex: null,
-    view: "account",
+    view: "route",
     loading: true,
     loadError: "",
     pendingStop: null,
@@ -32,7 +32,7 @@
     comentarioSobre: "recorrido",
     filtroComentarios: "todos",
     deleted: null,
-    panelOpen: true,
+    panelOpen: window.innerWidth > 860,
     usuario: null,
     authModo: "login",
     authRut: "",
@@ -375,20 +375,20 @@
             ${bands}
           </section>
 
-          <section class="section comments-section" aria-label="Comentarios de pasajeros">
+          ${state.usuario ? `<section class="section comments-section" aria-label="Comentarios de pasajeros">
             <h3 class="section-title comments-title">Comentarios <button class="comment-write" type="button" data-action="open-comment">＋ Comentar</button></h3>
             <div class="comment-filters" role="group" aria-label="Filtrar comentarios">${filtros}</div>
             ${comments}
-          </section>
+          </section>` : ""}
         </div>
       </div>
-      <div class="panel-foot">
+      ${state.usuario ? `<div class="panel-foot">
         <button class="btn btn-primary" type="button" data-action="open-report">Reportar micro lleno</button>
         ${esAdmin() ? `<div class="btn-row">
           <button class="btn btn-secondary" type="button" data-action="open-add-stop">Agregar parada</button>
           <button class="btn btn-danger" type="button" data-action="delete-route">Eliminar</button>
         </div>` : ""}
-      </div>`;
+      </div>` : ""}`;
   }
 
   function panelParada() {
@@ -424,8 +424,8 @@
         </div>
       </div>
       <div class="panel-foot">
-        <button class="btn btn-primary" type="button" data-action="open-report" data-stop="${i}">Reportar micro lleno</button>
-        <button class="btn btn-secondary" type="button" data-action="back-route">Volver al recorrido</button>
+        ${state.usuario ? `<button class="btn btn-primary" type="button" data-action="open-report" data-stop="${i}">Reportar micro lleno</button>` : ""}
+        <button class="btn ${state.usuario ? "btn-secondary" : "btn-primary"}" type="button" data-action="back-route">Volver al recorrido</button>
       </div>`;
   }
 
@@ -553,6 +553,7 @@
         : "";
     return `<div class="panel-scroll">
         <div class="panel-view auth-view">
+          <button class="btn-link back" type="button" data-action="back-route">← Volver al mapa</button>
           <p class="eyebrow">Tu Recorrido</p>
           <h2 class="route-title stop-title" tabindex="-1">${modo === "login" ? "Ingresa a tu cuenta" : "Crea tu cuenta"}</h2>
           ${mensaje}
@@ -605,7 +606,7 @@
     state.formError = "";
     state.view = "route";
     state.stopIndex = null;
-    state.panelOpen = window.innerWidth > 860;
+    state.panelOpen = true;
     renderAll();
     const r = rutaSel();
     if (r) encuadrarRuta(r);
@@ -886,14 +887,7 @@
     appEl.classList.toggle("is-collapsed", !state.panelOpen);
   }
 
-  function syncBloqueoApp() {
-    const bloqueado = !state.usuario;
-    appEl.classList.toggle("is-locked", bloqueado);
-    if (bloqueado) {
-      state.view = "account";
-      state.panelOpen = true;
-    }
-  }
+
 
   function setPanelOpen(open) {
     if (state.panelOpen === open) return;
@@ -997,12 +991,6 @@
     lineasLayer.clearLayers();
     paradasLayer.clearLayers();
     pendientesLayer.clearLayers();
-
-    if (!state.usuario) {
-      mapEl.classList.remove("is-picking");
-      quitarGhost();
-      return;
-    }
 
     const flash = state.flash;
     state.flash = null;
@@ -1139,7 +1127,6 @@
   }
 
   function renderAll({ focusPanel = false } = {}) {
-    syncBloqueoApp();
     syncPanelState();
     actualizarBotonCuenta();
     renderPanel({ focus: focusPanel });
@@ -1393,8 +1380,9 @@
     state.authMensaje = "";
     state.formError = "";
     state.authModo = "login";
-    state.view = "account";
-    state.panelOpen = true;
+    state.view = "route";
+    state.stopIndex = null;
+    state.panelOpen = window.innerWidth > 860;
     renderAll();
     showToast("Sesión cerrada");
   }
@@ -1825,7 +1813,6 @@
     clearToast();
 
     if (action === "back-route") {
-      if (!state.usuario) return;
       state.stopIndex = null;
       state.view = "route";
       state.formError = "";
@@ -1846,7 +1833,7 @@
     } else if (action === "open-admin") {
       if (esAdmin()) abrirAdmin();
     } else if (action === "open-lineas") {
-      if (state.usuario) abrirLineas();
+      abrirLineas();
     } else if (action === "desbloquear") {
       if (esAdmin()) desbloquearCuenta(btn.dataset.usuario);
     } else if (action === "limpiar-auditoria") {
@@ -1970,7 +1957,6 @@
 
   // ---------- cuenta ----------
   accountBtn.addEventListener("click", () => {
-    if (!state.usuario) return;
     clearToast();
     abrirPanel();
     state.view = "account";
@@ -1979,6 +1965,7 @@
     state.formError = "";
     state.authMensaje = "";
     state.authClave = "";
+    if (!state.usuario) state.authModo = "login";
     quitarGhost();
     renderAll({ focusPanel: true });
   });
