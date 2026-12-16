@@ -262,11 +262,12 @@
       </button>`;
     }).join("");
 
-    routeBarEl.innerHTML = `<div class="route-scroll" id="route-scroll">${chips}</div>` +
-      `<button type="button" class="route-chip route-chip--new" data-action="new" aria-pressed="${state.view === "new"}">
-        <span class="chip-plus" aria-hidden="true">＋</span><span>Nuevo</span>
+    routeBarEl.innerHTML = `<h2 class="route-bar-title">Recorridos</h2>` +
+      `<div class="route-scroll" id="route-scroll">${chips}</div>` +
+      `<button type="button" class="route-chip route-chip--new route-chip--crear" data-action="new" aria-pressed="${state.view === "new"}">
+        <span class="chip-plus" aria-hidden="true">＋</span><span>Nuevo recorrido</span>
       </button>` +
-      `<button type="button" class="route-chip route-chip--new" data-action="open-lineas" aria-pressed="${state.view === "lineas"}">
+      `<button type="button" class="route-chip route-chip--new route-chip--lineas" data-action="open-lineas" aria-pressed="${state.view === "lineas"}">
         <span class="chip-plus" aria-hidden="true">≡</span><span>Líneas</span>
       </button>`;
 
@@ -1193,12 +1194,12 @@
         ? Math.round(window.innerHeight * 0.56) + 28
         : 98;
       return {
-        paddingTopLeft: [28, 124],
+        paddingTopLeft: [28, 164],
         paddingBottomRight: [28, bottom]
       };
     }
     return {
-      paddingTopLeft: [44, 130],
+      paddingTopLeft: [44, 172],
       paddingBottomRight: [408, 56]
     };
   }
