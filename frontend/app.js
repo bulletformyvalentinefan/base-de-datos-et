@@ -18,14 +18,13 @@
     geometria: new Map(),
     selectedId: null,
     stopIndex: null,
-    view: "route",
+    view: "account",
     loading: true,
     loadError: "",
     pendingStop: null,
     pendingName: "",
     flash: null,
     lastOp: "",
-    docOpen: false,
     nuevo: null,
     formError: "",
     comentarioAlias: "",
@@ -33,7 +32,7 @@
     comentarioSobre: "recorrido",
     filtroComentarios: "todos",
     deleted: null,
-    panelOpen: window.innerWidth > 860,
+    panelOpen: true,
     usuario: null,
     authModo: "login",
     authRut: "",
@@ -53,7 +52,6 @@
 
   const appEl = $("#app");
   const panelEl = $("#panel");
-  const routeBarEl = $("#route-bar");
   const hintEl = $("#map-hint");
   const toastEl = $("#toast");
   const mapEl = $("#map");
@@ -153,6 +151,7 @@
       accountBtn.classList.remove("account-btn--on");
     }
   }
+  const esAdmin = () => !!(state.usuario && state.usuario.admin === true);
   const rutaSel = () => state.recorridos.find((r) => r.id_recorrido === state.selectedId) || null;
   const coordsDe = (ruta) => state.geometria.get(ruta.id_recorrido) || ruta.paradas.map((p) => [p.lat, p.lng]);
 
@@ -252,46 +251,25 @@
     toastTimer = setTimeout(clearToast, opts.duration || 3000);
   }
 
-  // ---------- barra de recorridos ----------
-  function renderRouteBar() {
-    const chips = state.recorridos.map((r) => {
-      const activo = state.view !== "new" && state.view !== "lineas" && r.id_recorrido === state.selectedId;
-      return `<button type="button" class="route-chip" data-route="${esc(r.id_recorrido)}" aria-pressed="${activo}">
-        <span class="chip-num" style="--c:${esc(r.color)}">${esc(r.id_recorrido)}</span>
-        <span>${esc(r.nombre)}</span>
-      </button>`;
-    }).join("");
-
-    routeBarEl.innerHTML = `<h2 class="route-bar-title">Recorridos</h2>` +
-      `<div class="route-scroll" id="route-scroll">${chips}</div>` +
-      `<button type="button" class="route-chip route-chip--new route-chip--crear" data-action="new" aria-pressed="${state.view === "new"}">
-        <span class="chip-plus" aria-hidden="true">＋</span><span>Nuevo recorrido</span>
-      </button>` +
-      `<button type="button" class="route-chip route-chip--new route-chip--lineas" data-action="open-lineas" aria-pressed="${state.view === "lineas"}">
-        <span class="chip-plus" aria-hidden="true">≡</span><span>Líneas</span>
-      </button>`;
-
-    const sc = routeBarEl.querySelector(".route-scroll");
-    if (sc) sc.addEventListener("scroll", actualizarDesvanecidoRutas, { passive: true });
-    actualizarDesvanecidoRutas();
-  }
-
-  // Difumina los bordes del carril cuando hay recorridos ocultos a izquierda o derecha.
-  function actualizarDesvanecidoRutas() {
-    const sc = routeBarEl.querySelector(".route-scroll");
-    if (!sc) return;
-    const max = sc.scrollWidth - sc.clientWidth;
-    sc.classList.toggle("fade-left", sc.scrollLeft > 2);
-    sc.classList.toggle("fade-right", max - sc.scrollLeft > 2);
+  // ---------- selector de recorridos dentro del panel ----------
+  function selectorRecorridos() {
+    if (!state.recorridos.length) return "";
+    const opciones = state.recorridos.map((r) =>
+      `<option value="${esc(r.id_recorrido)}"${r.id_recorrido === state.selectedId ? " selected" : ""}>${esc(r.id_recorrido)} · ${esc(r.nombre)}</option>`
+    ).join("");
+    return `<div class="route-toolbar">
+        <select id="route-select" aria-label="Seleccionar recorrido">${opciones}</select>
+        <button type="button" class="toolbar-btn" data-action="open-lineas">Líneas</button>
+        ${esAdmin() ? `<button type="button" class="toolbar-btn toolbar-btn--primary" data-action="new" aria-label="Nuevo recorrido" title="Nuevo recorrido">＋</button>` : ""}
+      </div>`;
   }
 
   // ---------- vistas del panel ----------
   function panelRecorrido() {
     if (state.loading) {
       return `<div class="panel-scroll"><div class="panel-view empty">
-          <p class="eyebrow">Conectando</p>
+          <p class="eyebrow">Cargando</p>
           <h2 class="route-title" tabindex="-1">Cargando recorridos…</h2>
-          <p class="hint" style="margin-top:12px">Consultando MongoDB y Oracle para traer los recorridos y sus datos.</p>
         </div></div>`;
     }
     if (state.loadError) {
@@ -310,11 +288,11 @@
       return `<div class="panel-scroll"><div class="panel-view empty">
           <p class="eyebrow">Sin recorridos</p>
           <h2 class="route-title" tabindex="-1">No hay recorridos en el mapa</h2>
-          <p class="hint" style="margin-top:12px">Aún no hay recorridos guardados. Crea el primero marcando sus paradas en el mapa.</p>
+          ${esAdmin() ? `<p class="hint" style="margin-top:12px">Crea el primero marcando sus paradas en el mapa.</p>` : ""}
         </div></div>
-        <div class="panel-foot">
+        ${esAdmin() ? `<div class="panel-foot">
           <button class="btn btn-primary" data-action="new" type="button">＋ Nuevo recorrido</button>
-        </div>`;
+        </div>` : ""}`;
     }
 
     const counts = conteoPorFranja(r);
@@ -365,11 +343,7 @@
             <p class="comment-msg">${esc(c.mensaje)}</p>
           </li>`;
         }).join("")}</ul>`
-      : `<p class="hint" style="margin:0">${filtro === "conductor"
-          ? "No hay comentarios sobre el conductor todavía."
-          : filtro === "recorrido"
-            ? "No hay comentarios sobre el recorrido todavía."
-            : "Todavía no hay comentarios en este recorrido."}</p>`;
+      : `<p class="hint" style="margin:0">Sin comentarios todavía.</p>`;
 
     const tramo = r.paradas.length > 1
       ? `${esc(r.paradas[0].nombre)} <span class="trip-arrow" aria-hidden="true">→</span> ${esc(r.paradas[r.paradas.length - 1].nombre)}`
@@ -377,10 +351,10 @@
 
     return `<div class="panel-scroll">
         <div class="panel-view" style="--route:${esc(r.color)}">
-          <p class="eyebrow">Recorrido ${esc(r.id_recorrido)}</p>
+          ${selectorRecorridos()}
           <h1 class="route-title" tabindex="-1">${esc(r.nombre)}</h1>
           <p class="driver"><span>Conductor · <strong>${esc(r.conductor.nombre)}</strong></span><span class="plate">${esc(r.conductor.patente)}</span></p>
-          <p class="trip"><span class="trip-label">Tramo</span>${tramo}</p>
+          <p class="trip">${tramo}</p>
 
           <section class="section" aria-label="Tarifas">
             <h3 class="section-title">Tarifas</h3>
@@ -392,37 +366,28 @@
           </section>
 
           <section class="section" aria-label="Paradas">
-            <h3 class="section-title">Paradas <span class="section-note">${r.paradas.length} en el mapa</span></h3>
+            <h3 class="section-title">Paradas</h3>
             <div class="stop-chips">${stops}</div>
           </section>
 
           <section class="section" aria-label="Ocupación por franja horaria">
-            <h3 class="section-title">Ocupación <span class="section-note">según reportes de pasajeros</span></h3>
+            <h3 class="section-title">Ocupación</h3>
             ${bands}
           </section>
 
           <section class="section comments-section" aria-label="Comentarios de pasajeros">
-            <h3 class="section-title comments-title">Comentarios <button class="comment-write" type="button" data-action="open-comment">＋ Escribir comentario</button></h3>
+            <h3 class="section-title comments-title">Comentarios <button class="comment-write" type="button" data-action="open-comment">＋ Comentar</button></h3>
             <div class="comment-filters" role="group" aria-label="Filtrar comentarios">${filtros}</div>
             ${comments}
           </section>
-
-          <details class="doc"${state.docOpen ? " open" : ""}>
-            <summary>Ver documento</summary>
-            <div class="doc-body">
-              <p class="code-label">Última operación</p>
-              <pre class="code-block" tabindex="0">${esc(state.lastOp || opFind(r))}</pre>
-              <p class="code-label">Documento actual · colección recorridos</p>
-              <pre class="code-block" tabindex="0">${highlightJson(r)}</pre>
-            </div>
-          </details>
-
-          <button class="btn-link btn-link--danger" type="button" data-action="delete-route">Eliminar recorrido</button>
         </div>
       </div>
       <div class="panel-foot">
         <button class="btn btn-primary" type="button" data-action="open-report">Reportar micro lleno</button>
-        <button class="btn btn-secondary" type="button" data-action="open-add-stop">＋ Agregar parada</button>
+        ${esAdmin() ? `<div class="btn-row">
+          <button class="btn btn-secondary" type="button" data-action="open-add-stop">Agregar parada</button>
+          <button class="btn btn-danger" type="button" data-action="delete-route">Eliminar</button>
+        </div>` : ""}
       </div>`;
   }
 
@@ -445,7 +410,7 @@
             <span class="report-band">${f ? f.label : "Fuera de rango"} · micro llena</span>
           </li>`;
         }).join("")}</ul>`
-      : `<p class="hint">Nadie ha reportado esta parada todavía.</p>`;
+      : `<p class="hint">Sin reportes todavía.</p>`;
 
     return `<div class="panel-scroll">
         <div class="panel-view" style="--route:${esc(r.color)}">
@@ -456,11 +421,10 @@
             <h3 class="section-title">Reportes en esta parada</h3>
             ${list}
           </section>
-          <p class="hint" style="margin-top:14px">Los reportes son aportes de pasajeros. No son información oficial de la empresa.</p>
         </div>
       </div>
       <div class="panel-foot">
-        <button class="btn btn-primary" type="button" data-action="open-report" data-stop="${i}">Reportar micro lleno aquí</button>
+        <button class="btn btn-primary" type="button" data-action="open-report" data-stop="${i}">Reportar micro lleno</button>
         <button class="btn btn-secondary" type="button" data-action="back-route">Volver al recorrido</button>
       </div>`;
   }
@@ -481,7 +445,6 @@
           <button class="btn-link back" type="button" data-action="back-route">← ${esc(r.id_recorrido)} · ${esc(r.nombre)}</button>
           <p class="eyebrow">Nuevo reporte</p>
           <h2 class="route-title stop-title" tabindex="-1">¿Dónde va lleno?</h2>
-          <p class="hint" style="margin-top:8px">Cuéntale a otros pasajeros en qué parada y hora el micro va lleno.</p>
           <form id="report-form" novalidate>
             <div class="field">
               <label for="rep-parada">Parada</label>
@@ -510,8 +473,7 @@
         <div class="panel-view" style="--route:${esc(r.color)}">
           <button class="btn-link back" type="button" data-action="back-route">← ${esc(r.id_recorrido)} · ${esc(r.nombre)}</button>
           <p class="eyebrow">Nuevo comentario</p>
-          <h2 class="route-title stop-title" tabindex="-1">Comparte tu experiencia</h2>
-          <p class="hint" style="margin-top:8px">Cuenta cómo va el recorrido o cómo maneja el conductor. Tu comentario queda fechado y visible para otros pasajeros.</p>
+          <h2 class="route-title stop-title" tabindex="-1">Escribe un comentario</h2>
           <form id="comment-form" novalidate>
             <div class="field">
               <label for="com-alias">Tu nombre o alias</label>
@@ -543,11 +505,12 @@
   function panelCuenta() {
     if (state.usuario) {
       const nombre = state.usuario.nombre || state.usuario.usuario;
+      const rol = state.usuario.admin ? "Administrador" : "Pasajero";
       return `<div class="panel-scroll">
           <div class="panel-view">
-            <p class="eyebrow">Cuenta</p>
-            <h2 class="route-title stop-title" tabindex="-1">Hola, ${esc(nombre)}</h2>
-            <p class="hint" style="margin-top:8px">Sesión iniciada con RUT <strong>${esc(state.usuario.rut || state.usuario.usuario)}</strong>. Tu cuenta se valida en Oracle SQL; los recorridos, reportes y comentarios se guardan en MongoDB.</p>
+            <p class="eyebrow">${esc(rol)}</p>
+            <h2 class="route-title stop-title" tabindex="-1">${esc(nombre)}</h2>
+            <p class="account-rut">RUT ${esc(state.usuario.rut || state.usuario.usuario)}</p>
           </div>
         </div>
         <div class="panel-foot">
@@ -558,10 +521,6 @@
     }
 
     const modo = state.authModo === "registro" ? "registro" : "login";
-    const tabs = `<div class="comment-filters" role="group" aria-label="Acceso a la cuenta">
-        <button type="button" class="filter-chip" data-action="auth-mode" data-modo="login" aria-pressed="${modo === "login"}">Ingresar</button>
-        <button type="button" class="filter-chip" data-action="auth-mode" data-modo="registro" aria-pressed="${modo === "registro"}">Crear cuenta</button>
-      </div>`;
     const form = modo === "login"
       ? `<form id="login-form" novalidate>
           <div class="field">
@@ -593,22 +552,16 @@
         ? `<p class="form-ok" role="status">${esc(state.authMensaje)}</p>`
         : "";
     return `<div class="panel-scroll">
-        <div class="panel-view">
-          <p class="eyebrow">Cuenta</p>
-          <h2 class="route-title stop-title" tabindex="-1">${modo === "login" ? "Ingresa a Tu Recorrido" : "Crea tu cuenta"}</h2>
-          <p class="hint" style="margin-top:8px">${modo === "login"
-            ? "Si fallas 3 veces la contraseña, Oracle bloquea la cuenta automáticamente mediante un trigger."
-            : "Tu cuenta se guarda en Oracle SQL. Después podrás ingresar con tu RUT y contraseña."}</p>
-          ${tabs}
+        <div class="panel-view auth-view">
+          <p class="eyebrow">Tu Recorrido</p>
+          <h2 class="route-title stop-title" tabindex="-1">${modo === "login" ? "Ingresa a tu cuenta" : "Crea tu cuenta"}</h2>
           ${mensaje}
           ${form}
         </div>
       </div>
       <div class="panel-foot">
-        <div class="btn-row">
-          <button class="btn btn-primary" type="submit" form="${modo === "login" ? "login-form" : "registro-form"}">${modo === "login" ? "Ingresar" : "Crear cuenta"}</button>
-          <button class="btn btn-secondary" type="button" data-action="back-route">Cancelar</button>
-        </div>
+        <button class="btn btn-primary" type="submit" form="${modo === "login" ? "login-form" : "registro-form"}">${modo === "login" ? "Ingresar" : "Crear cuenta"}</button>
+        <button class="btn btn-secondary" type="button" data-action="auth-mode" data-modo="${modo === "login" ? "registro" : "login"}">${modo === "login" ? "Crear cuenta" : "Ya tengo cuenta"}</button>
       </div>`;
   }
 
@@ -651,7 +604,11 @@
     state.authMensaje = "";
     state.formError = "";
     state.view = "route";
+    state.stopIndex = null;
+    state.panelOpen = window.innerWidth > 860;
     renderAll();
+    const r = rutaSel();
+    if (r) encuadrarRuta(r);
     showToast(`Sesión iniciada: ${state.usuario.nombre}`);
   }
 
@@ -683,7 +640,7 @@
     }
 
     state.authModo = "login";
-    state.authMensaje = data.mensaje || "Cuenta creada. Ya puedes ingresar.";
+    state.authMensaje = "Cuenta creada. Inicia sesión.";
     state.authRut = payload.rut;
     state.authClave = "";
     state.formError = "";
@@ -710,14 +667,14 @@
         </section>`).join("");
     }
     const resumen = lineas
-      ? `${lineas.lista.length} líneas activas y ${lineas.totalParadas} paradas registradas por la empresa en Oracle. Las paradas que agregan los pasajeros en el mapa no se cuentan aquí.`
-      : "Datos registrados por la empresa en Oracle.";
+      ? `${lineas.lista.length} líneas · ${lineas.totalParadas} paradas`
+      : "";
 
     return `<div class="panel-scroll">
         <div class="panel-view">
-          <p class="eyebrow">Datos de la empresa</p>
-          <h2 class="route-title stop-title" tabindex="-1">Resumen de líneas</h2>
-          <p class="hint" style="margin-top:8px">${resumen}</p>
+          <p class="eyebrow">Empresa</p>
+          <h2 class="route-title stop-title" tabindex="-1">Líneas</h2>
+          ${resumen ? `<p class="section-note" style="text-align:left;margin-top:6px">${resumen}</p>` : ""}
           ${cuerpo}
         </div>
       </div>
@@ -759,7 +716,6 @@
         <div class="panel-view">
           <p class="eyebrow">Administración</p>
           <h2 class="route-title stop-title" tabindex="-1">Cuentas y auditoría</h2>
-          <p class="hint" style="margin-top:8px">Una cuenta se bloquea sola al tercer intento fallido. Cada cambio queda registrado en la auditoría.</p>
           ${error}
           ${cuerpo}
         </div>
@@ -930,6 +886,15 @@
     appEl.classList.toggle("is-collapsed", !state.panelOpen);
   }
 
+  function syncBloqueoApp() {
+    const bloqueado = !state.usuario;
+    appEl.classList.toggle("is-locked", bloqueado);
+    if (bloqueado) {
+      state.view = "account";
+      state.panelOpen = true;
+    }
+  }
+
   function setPanelOpen(open) {
     if (state.panelOpen === open) return;
     state.panelOpen = open;
@@ -976,11 +941,6 @@
       </button>`;
 
     panelEl.innerHTML = header + `<div id="panel-content" class="panel-content">${html}</div>`;
-
-    const details = panelEl.querySelector("details.doc");
-    if (details) {
-      details.addEventListener("toggle", () => { state.docOpen = details.open; });
-    }
 
     actualizarEstadoTrazo();
 
@@ -1037,6 +997,12 @@
     lineasLayer.clearLayers();
     paradasLayer.clearLayers();
     pendientesLayer.clearLayers();
+
+    if (!state.usuario) {
+      mapEl.classList.remove("is-picking");
+      quitarGhost();
+      return;
+    }
 
     const flash = state.flash;
     state.flash = null;
@@ -1173,8 +1139,9 @@
   }
 
   function renderAll({ focusPanel = false } = {}) {
+    syncBloqueoApp();
+    syncPanelState();
     actualizarBotonCuenta();
-    renderRouteBar();
     renderPanel({ focus: focusPanel });
     renderMap();
     renderHint();
@@ -1188,12 +1155,12 @@
         ? Math.round(window.innerHeight * 0.56) + 28
         : 98;
       return {
-        paddingTopLeft: [28, 164],
+        paddingTopLeft: [28, 28],
         paddingBottomRight: [28, bottom]
       };
     }
     return {
-      paddingTopLeft: [44, 172],
+      paddingTopLeft: [44, 44],
       paddingBottomRight: [408, 56]
     };
   }
@@ -1426,7 +1393,8 @@
     state.authMensaje = "";
     state.formError = "";
     state.authModo = "login";
-    state.view = "route";
+    state.view = "account";
+    state.panelOpen = true;
     renderAll();
     showToast("Sesión cerrada");
   }
@@ -1503,6 +1471,7 @@
   }
 
   async function startNewRoute() {
+    if (!esAdmin()) return;
     clearToast();
     abrirPanel();
     nuevoTrazoSeq++;
@@ -1768,6 +1737,7 @@
   }
 
   async function deleteSelected() {
+    if (!esAdmin()) return;
     const r = rutaSel();
     if (!r) return;
     const idx = state.recorridos.findIndex((x) => x.id_recorrido === r.id_recorrido);
@@ -1855,6 +1825,7 @@
     clearToast();
 
     if (action === "back-route") {
+      if (!state.usuario) return;
       state.stopIndex = null;
       state.view = "route";
       state.formError = "";
@@ -1873,14 +1844,17 @@
     } else if (action === "logout") {
       cerrarSesion();
     } else if (action === "open-admin") {
-      abrirAdmin();
+      if (esAdmin()) abrirAdmin();
+    } else if (action === "open-lineas") {
+      if (state.usuario) abrirLineas();
     } else if (action === "desbloquear") {
-      desbloquearCuenta(btn.dataset.usuario);
+      if (esAdmin()) desbloquearCuenta(btn.dataset.usuario);
     } else if (action === "limpiar-auditoria") {
-      limpiarAuditoria();
+      if (esAdmin()) limpiarAuditoria();
     } else if (action === "reload") {
       cargarDatosIniciales();
     } else if (action === "open-report") {
+      if (!state.usuario) return;
       abrirPanel();
       if (btn.dataset.stop != null) state.stopIndex = parseInt(btn.dataset.stop, 10);
       state.view = "report";
@@ -1889,6 +1863,7 @@
       quitarGhost();
       renderAll({ focusPanel: true });
     } else if (action === "open-comment") {
+      if (!state.usuario) return;
       abrirPanel();
       state.view = "comment";
       state.stopIndex = null;
@@ -1912,7 +1887,7 @@
         if (nb) nb.focus({ preventScroll: true });
       }
     } else if (action === "open-add-stop") {
-      if (!rutaSel()) return;
+      if (!esAdmin() || !rutaSel()) return;
       abrirPanel();
       state.view = "add-stop";
       state.stopIndex = null;
@@ -1922,7 +1897,7 @@
       quitarGhost();
       renderAll();
     } else if (action === "new") {
-      startNewRoute();
+      if (esAdmin()) startNewRoute();
     } else if (action === "cancel-form") {
       cancelarFormulario();
     } else if (action === "reset-stop") {
@@ -1984,7 +1959,9 @@
   });
 
   panelEl.addEventListener("change", (e) => {
-    if (e.target && e.target.id === "com-sobre") {
+    if (e.target && e.target.id === "route-select") {
+      if (state.usuario) selectRoute(e.target.value);
+    } else if (e.target && e.target.id === "com-sobre") {
       state.comentarioSobre = e.target.value === "conductor" ? "conductor" : "recorrido";
     } else if (e.target && e.target.id === "nr-conductor" && state.nuevo) {
       state.nuevo.conductorId = e.target.value;
@@ -1993,6 +1970,7 @@
 
   // ---------- cuenta ----------
   accountBtn.addEventListener("click", () => {
+    if (!state.usuario) return;
     clearToast();
     abrirPanel();
     state.view = "account";
@@ -2001,63 +1979,8 @@
     state.formError = "";
     state.authMensaje = "";
     state.authClave = "";
-    if (!state.usuario) state.authModo = "login";
     quitarGhost();
     renderAll({ focusPanel: true });
-  });
-
-  // ---------- eventos de la barra de recorridos ----------
-  // Arrastre horizontal con mouse/lápiz; en táctil el scroll nativo hace lo mismo.
-  let routeDrag = null;
-  let routeDragMovedAt = 0;
-
-  function iniciarArrastreRutas(e) {
-    if (e.pointerType === "touch" || routeDrag) return;
-    const sc = e.target.closest(".route-scroll");
-    if (!sc || sc.scrollWidth <= sc.clientWidth + 1) return;
-    routeDrag = { sc, id: e.pointerId, x: e.clientX, left: sc.scrollLeft, movido: false };
-    window.addEventListener("pointermove", moverArrastreRutas);
-    window.addEventListener("pointerup", soltarArrastreRutas);
-    window.addEventListener("pointercancel", soltarArrastreRutas);
-  }
-
-  function moverArrastreRutas(e) {
-    if (!routeDrag || e.pointerId !== routeDrag.id) return;
-    const d = routeDrag;
-    const dx = e.clientX - d.x;
-    if (!d.movido && Math.abs(dx) < 4) return;
-    if (!d.movido) {
-      d.movido = true;
-      d.sc.classList.add("is-dragging");
-    }
-    e.preventDefault();
-    d.sc.scrollLeft = d.left - dx;
-    actualizarDesvanecidoRutas();
-  }
-
-  function soltarArrastreRutas(e) {
-    if (!routeDrag || e.pointerId !== routeDrag.id) return;
-    const d = routeDrag;
-    routeDrag = null;
-    window.removeEventListener("pointermove", moverArrastreRutas);
-    window.removeEventListener("pointerup", soltarArrastreRutas);
-    window.removeEventListener("pointercancel", soltarArrastreRutas);
-    d.sc.classList.remove("is-dragging");
-    if (d.movido) routeDragMovedAt = Date.now();
-  }
-
-  routeBarEl.addEventListener("pointerdown", iniciarArrastreRutas);
-
-  routeBarEl.addEventListener("click", (e) => {
-    if (Date.now() - routeDragMovedAt < 350) return;
-    const routeBtn = e.target.closest("[data-route]");
-    if (routeBtn) {
-      selectRoute(routeBtn.dataset.route);
-      return;
-    }
-    const newBtn = e.target.closest('[data-action="new"]');
-    if (newBtn) startNewRoute();
-    if (e.target.closest('[data-action="open-lineas"]')) abrirLineas();
   });
 
   // ---------- eventos del mapa ----------
@@ -2266,7 +2189,6 @@
   window.addEventListener("resize", () => {
     map.invalidateSize();
     renderHint();
-    actualizarDesvanecidoRutas();
   });
 
   // ---------- inicio ----------

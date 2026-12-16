@@ -5,30 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tu Recorrido — Mapa en vivo</title>
   <meta name="description" content="Tu Recorrido: recorridos, paradas, tarifas, ocupación y comentarios de pasajeros en Puerto Montt.">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=1">
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=15">
 </head>
 <body>
   <div id="app">
     <div id="map" role="application" aria-label="Mapa interactivo de recorridos de Puerto Montt"></div>
 
-    <header class="brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-          <path d="M5.5 18.5C8.5 11.5 13.5 14.5 18.5 5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-          <circle cx="5.5" cy="18.5" r="2.8" fill="currentColor"/>
-          <circle cx="18.5" cy="5.5" r="2.6" fill="#faf8f2" stroke="currentColor" stroke-width="2.2"/>
-        </svg>
-      </span>
-      <div>
-        <p class="brand-name">Tu Recorrido</p>
-        <p class="brand-sub">Puerto Montt · información en vivo</p>
-      </div>
-    </header>
-
     <button id="account-btn" class="account-btn" type="button" aria-label="Cuenta">Ingresar</button>
-
-    <nav id="route-bar" class="route-bar" aria-label="Recorridos"></nav>
 
     <div id="map-hint" class="map-hint" hidden></div>
 
@@ -52,6 +37,6 @@
   </div>
 
   <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
